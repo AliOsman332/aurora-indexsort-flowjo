@@ -1,0 +1,152 @@
+# Aurora IndexSort Viewer for FlowJo
+
+A FlowJo v10 plugin that shows **which 96-well plate well each index-sorted event went to** on a
+Cytek Aurora CS. Hover a dot on the plot to see its well; hover or click a well to find its event.
+
+It joins the sort FCS file to the SpectroFlo CS sort result (`.SPR`, XML) by the `SEQUENCE`
+parameter: each `SortLocationResult` in the SPR lists the `SEQUENCE` value(s) of the event(s) sorted
+into a plate `Position`. It does not guess from event order.
+
+![Viewer: hover shows the well](docs/viewer-hover.png)
+
+*Screenshots use synthetic test data.*
+
+## Download and install
+
+1. Download `AuroraIndexSortViewer.jar` from the [latest release](../../releases/latest).
+2. Quit FlowJo. Remove any older `AuroraIndexSortViewer.jar` from your plugins folder (don't keep two versions).
+3. Copy the new JAR into your FlowJo plugins folder.
+4. If FlowJo doesn't scan that folder yet: **FlowJo → Preferences → Diagnostics → Scan for plugins**, and choose the folder.
+5. Restart FlowJo, select the original sort FCS sample, then **Workspace → Plugins → Aurora IndexSort Viewer**.
+
+It also runs on its own: `java -jar AuroraIndexSortViewer.jar [original.fcs]`.
+
+## Finding the SPR file
+
+The viewer looks for the SPR automatically in:
+
+- the FCS file's folder and its subfolders (2 levels),
+- the folder one level up and its subfolders (so `Experiment/FCS/` + `Experiment/SPR/` works),
+- every folder you pointed it to before.
+
+An SPR is used automatically when it names this FCS and all its events are in it, or when its
+`SEQUENCE` values match the FCS exactly (so a **renamed FCS still works**). If two different SPRs
+both fit, you're asked.
+
+If nothing fits, a dialog opens:
+
+![Locate SPR dialog](docs/locate-spr-dialog.png)
+
+- **Choose SPR file…** – pick the `.SPR` yourself. If it was written for a different file name, or
+  some of its events are missing, you're shown the counts and asked to confirm.
+- **Search a folder…** – pick a folder; it and its subfolders (4 levels) are searched.
+
+Either way the folder is **remembered**, so next time it's found automatically. Use
+**File → Change SPR file…** to switch SPR in an open viewer, and **File → Forget remembered SPR
+folders** to reset the list.
+
+## Using the viewer
+
+| Action | Result |
+|---|---|
+| Hover a dot | Well, sort order, FCS event, SEQUENCE and values; the well lights up on the plate |
+| Hover a well | Its event(s) are ringed on the plot |
+| Click a dot / well | Select it; click again to cycle overlapping events |
+| ← / → | Step through the sorted events in sort order |
+| Esc | Clear the selection |
+| Scroll | Zoom both axes around the cursor (Shift: X only, Alt/Option: Y only) |
+| Drag a box | Zoom into it |
+| Right-drag or Shift+drag | Pan |
+| Double-click | Fit data |
+| **T** buttons | Linear, log, logicle (T/M/W/A) or arcsinh per axis; Fit data, Full range, Customize axis |
+| ⇄ | Swap X and Y |
+| Well labels | Label every visible dot with its well |
+| Unsorted events | If the FCS also holds events that weren't index-sorted, show them in grey behind the sorted ones |
+| SPR numbering | `0 = A1` (default, matched the real files) or `1 = A1`. Confirm against SpectroFlo |
+
+Your axis choices, transforms, dot size and other display options are remembered between sessions.
+
+![Unsorted events in grey](docs/viewer-unsorted-grey.png)
+
+### Exports (File menu, never overwrite an existing file)
+
+- **Export FCS + wells…** – a new FCS with `WELL_ID` (1=A1 … 12=A12, 13=B1 … 96=H12; 0 = not
+  index-sorted), `WELL_ROW` (1–8) and `WELL_COLUMN` (1–12) appended. Original event bytes are copied
+  unchanged. Import it into FlowJo to gate on wells in native plots.
+- **Export well table (CSV)…** – one row per sorted event in sort order: well, row, column, SPR
+  position, FCS event, SEQUENCE and every raw parameter value.
+- **Save plot as PNG…** – the current plot at 2× resolution.
+
+## What's new in 0.3.0 (compared with 0.2)
+
+- **Manual SPR locating**: choose an SPR file or a folder to search, remembered for next time;
+  automatic search now also covers subfolders, the parent folder and remembered folders; renamed FCS
+  files are matched by `SEQUENCE`; duplicate SPR copies aren't treated as conflicts; **File → Change SPR file…**.
+- **Faster**: bulk FCS reading (one read instead of one system call per value), column storage
+  (half the memory), transformed values cached per axis so zoom/pan don't recompute them, and a
+  logicle solver about 4× faster than 0.2's bisection with the same result (max difference 4e-16).
+  A 1,000,000-event file reads in about 0.1–0.25 s.
+- Loading runs off the FlowJo UI thread.
+- Hovering a plate well rings its events; ← / → step through sort order; double-click fits; pan by
+  right-drag or Shift+drag; swap axes; minor log ticks and 10ⁿ tick labels.
+- FCS files that also contain non-sorted events now open (shown in grey) instead of failing.
+- FCS TEXT with escaped delimiters is read correctly (0.2 refused these files) and written correctly on export.
+- New CSV and PNG exports; FCS export writes the optional CRC field and handles files over 100 MB.
+- Settings remembered between sessions.
+- Readable source, a build script and automated tests.
+
+## Build from source
+
+Needs a JDK 9 or newer (output is Java 8 bytecode, which FlowJo v10 accepts).
+
+```sh
+./build.sh          # -> dist/AuroraIndexSortViewer.jar
+./test.sh           # build + 37 headless tests on synthetic Aurora-like data
+xvfb-run ./test.sh gui   # also drive the real window with java.awt.Robot (13 checks, writes docs/*.png)
+```
+
+`build.sh` compiles against small **compile-only stubs** of the FlowJo plugin API in `stubs/`
+(the same five types 0.2 used). They are not packaged into the JAR; FlowJo supplies the real
+classes at runtime. To compile against FlowJo's own library instead:
+
+```sh
+FLOWJO_JAR=/path/to/FlowJo/plugin-library.jar ./build.sh
+```
+
+### Source layout
+
+| File | Purpose |
+|---|---|
+| `src/aurora/AuroraIndexSortPlugin.java` | FlowJo `PopulationPluginInterface` adapter; opens the viewer for the selected sample |
+| `src/aurora/Loader.java` | Open flow: background loading, SPR auto-detection, manual file/folder dialogs |
+| `src/aurora/SprLocator.java` | Folder search and SPR ranking |
+| `src/aurora/FcsFile.java` / `SprFile.java` | FCS 3.x and SPR readers |
+| `src/aurora/SortData.java` | FCS ↔ SPR join by SEQUENCE |
+| `src/aurora/Axis.java` | Transforms (linear/log/logicle/arcsinh), ticks, zoom |
+| `src/aurora/Viewer.java` | Window, plot and plate |
+| `src/aurora/Exports.java` | FCS + wells and CSV exports |
+| `src/aurora/Settings.java` | Remembered folders and display options |
+| `test/` | Synthetic data generator, headless tests, GUI test, and the 0.2 JAR for regression checks |
+
+## Supported files and limits
+
+- Original Cytek Aurora CS FCS 3.x, list mode, 32-bit float, single data
+  set, with a `SEQUENCE` parameter; up to 100 million values.
+- SPR as written by SpectroFlo CS; 96-well plates only.
+- Well assignments are recorded index-sort events, not proof of physical deposition.
+- The viewer does not read FlowJo workspace gates, compensation or transforms; its logicle is the
+  Parks/Moore T, M, W, A form and isn't guaranteed to match FlowJo pixel-for-pixel.
+- FlowJo's plugin API has no documented hook for hover labels in FlowJo's own graph windows, so the
+  viewer opens its own window. The FCS + wells export is the way to get wells into native plots.
+
+## Testing status
+
+- Automated: 37 headless tests (FCS/SPR parsing, SPR search incl. sibling, remembered, renamed and
+  ambiguous cases, exports byte-for-byte, transforms, 1M-event performance) and a regression check
+  that 0.3 gives the identical event → position mapping and values as the 0.2 JAR. 13 GUI checks
+  drive the real window under Xvfb (hover, plate click, arrow keys, scroll/box zoom, pan, locate
+  dialog, remembered folder, grey events, PNG).
+- All tests use synthetic files that mimic the real Plate_001 / Elute 2 layout; the real Aurora files
+  were not available while building 0.3.
+- **Not tested inside FlowJo.** The FlowJo-facing class implements the same interface with the same
+  method signatures as 0.2, which was reported working in FlowJo.
