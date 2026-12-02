@@ -1,0 +1,128 @@
+<?xml version="1.0" encoding="utf-8"?>
+<SortResult xmlns:i="http://www.w3.org/2001/XMLSchema-instance" xmlns="http://schemas.datacontract.org/2004/07/Cytek.Sort">
+  <FcsFileInfo>
+    <Path>C:\CytekbioExport\Experiments\Demo\Demo_Tube2_Plate.fcs</Path>
+  </FcsFileInfo>
+  <SortLocationResults>
+    <SortLocationResult>
+      <DataIndices xmlns:a="http://schemas.microsoft.com/2003/10/Serialization/Arrays">
+        <a:int>251</a:int>
+      </DataIndices>
+      <Position>61</Position>
+    </SortLocationResult>
+    <SortLocationResult>
+      <DataIndices xmlns:a="http://schemas.microsoft.com/2003/10/Serialization/Arrays">
+        <a:int>1238</a:int>
+      </DataIndices>
+      <Position>62</Position>
+    </SortLocationResult>
+    <SortLocationResult>
+      <DataIndices xmlns:a="http://schemas.microsoft.com/2003/10/Serialization/Arrays">
+        <a:int>2225</a:int>
+      </DataIndices>
+      <Position>63</Position>
+    </SortLocationResult>
+    <SortLocationResult>
+      <DataIndices xmlns:a="http://schemas.microsoft.com/2003/10/Serialization/Arrays">
+        <a:int>3212</a:int>
+      </DataIndices>
+      <Position>64</Position>
+    </SortLocationResult>
+    <SortLocationResult>
+      <DataIndices xmlns:a="http://schemas.microsoft.com/2003/10/Serialization/Arrays">
+        <a:int>4199</a:int>
+      </DataIndices>
+      <Position>65</Position>
+    </SortLocationResult>
+    <SortLocationResult>
+      <DataIndices xmlns:a="http://schemas.microsoft.com/2003/10/Serialization/Arrays">
+        <a:int>5186</a:int>
+      </DataIndices>
+      <Position>66</Position>
+    </SortLocationResult>
+    <SortLocationResult>
+      <DataIndices xmlns:a="http://schemas.microsoft.com/2003/10/Serialization/Arrays">
+        <a:int>5973</a:int>
+      </DataIndices>
+      <Position>67</Position>
+    </SortLocationResult>
+    <SortLocationResult>
+      <DataIndices xmlns:a="http://schemas.microsoft.com/2003/10/Serialization/Arrays">
+        <a:int>6960</a:int>
+      </DataIndices>
+      <Position>68</Position>
+    </SortLocationResult>
+    <SortLocationResult>
+      <DataIndices xmlns:a="http://schemas.microsoft.com/2003/10/Serialization/Arrays">
+        <a:int>7947</a:int>
+      </DataIndices>
+      <Position>69</Position>
+    </SortLocationResult>
+    <SortLocationResult>
+      <DataIndices xmlns:a="http://schemas.microsoft.com/2003/10/Serialization/Arrays">
+        <a:int>8934</a:int>
+      </DataIndices>
+      <Position>70</Position>
+    </SortLocationResult>
+    <SortLocationResult>
+      <DataIndices xmlns:a="http://schemas.microsoft.com/2003/10/Serialization/Arrays">
+        <a:int>9921</a:int>
+      </DataIndices>
+      <Position>73</Position>
+    </SortLocationResult>
+    <SortLocationResult>
+      <DataIndices xmlns:a="http://schemas.microsoft.com/2003/10/Serialization/Arrays">
+        <a:int>10708</a:int>
+      </DataIndices>
+      <Position>74</Position>
+    </SortLocationResult>
+    <SortLocationResult>
+      <DataIndices xmlns:a="http://schemas.microsoft.com/2003/10/Serialization/Arrays">
+        <a:int>11695</a:int>
+      </DataIndices>
+      <Position>75</Position>
+    </SortLocationResult>
+    <SortLocationResult>
+      <DataIndices xmlns:a="http://schemas.microsoft.com/2003/10/Serialization/Arrays">
+        <a:int>12682</a:int>
+      </DataIndices>
+      <Position>76</Position>
+    </SortLocationResult>
+    <SortLocationResult>
+      <DataIndices xmlns:a="http://schemas.microsoft.com/2003/10/Serialization/Arrays">
+        <a:int>13669</a:int>
+      </DataIndices>
+      <Position>77</Position>
+    </SortLocationResult>
+    <SortLocationResult>
+      <DataIndices xmlns:a="http://schemas.microsoft.com/2003/10/Serialization/Arrays">
+        <a:int>14656</a:int>
+      </DataIndices>
+      <Position>78</Position>
+    </SortLocationResult>
+    <SortLocationResult>
+      <DataIndices xmlns:a="http://schemas.microsoft.com/2003/10/Serialization/Arrays">
+        <a:int>15643</a:int>
+      </DataIndices>
+      <Position>79</Position>
+    </SortLocationResult>
+    <SortLocationResult>
+      <DataIndices xmlns:a="http://schemas.microsoft.com/2003/10/Serialization/Arrays">
+        <a:int>16430</a:int>
+      </DataIndices>
+      <Position>80</Position>
+    </SortLocationResult>
+    <SortLocationResult>
+      <DataIndices xmlns:a="http://schemas.microsoft.com/2003/10/Serialization/Arrays">
+        <a:int>17417</a:int>
+      </DataIndices>
+      <Position>81</Position>
+    </SortLocationResult>
+    <SortLocationResult>
+      <DataIndices xmlns:a="http://schemas.microsoft.com/2003/10/Serialization/Arrays">
+        <a:int>18404</a:int>
+      </DataIndices>
+      <Position>82</Position>
+    </SortLocationResult>
+  </SortLocationResults>
+</SortResult>

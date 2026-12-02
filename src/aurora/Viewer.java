@@ -350,6 +350,16 @@ public final class Viewer extends JFrame {
                         + " Use File → Change SPR file… to pick another.</body></html>", "Aurora IndexSort " + VERSION, JOptionPane.PLAIN_MESSAGE);
             }
         }));
+        help.add(item("Documentation and bug reports (GitHub)…", null, new Runnable() {
+            public void run() {
+                String url = "https://github.com/AliOsman332/aurora-indexsort-flowjo";
+                try {
+                    java.awt.Desktop.getDesktop().browse(new java.net.URI(url));
+                } catch (Throwable t) {
+                    JOptionPane.showMessageDialog(Viewer.this, url, "Aurora IndexSort " + VERSION, JOptionPane.PLAIN_MESSAGE);
+                }
+            }
+        }));
         bar.add(help);
         return bar;
     }

@@ -164,12 +164,16 @@ final class TestData {
      * Boolean node. Counts are the caller's.
      */
     static void writeWsp(File wsp, File fcs, int nAll, int nLymph, int nCd4, int nBlob) throws IOException {
+        writeWsp(wsp, fcs.toURI().toString(), fcs.getName(), nAll, nLymph, nCd4, nBlob);
+    }
+
+    static void writeWsp(File wsp, String uri, String fcsName, int nAll, int nLymph, int nCd4, int nBlob) throws IOException {
         String dim = "<gating:dimension><data-type:fcs-dimension data-type:name=\"%s\"/></gating:dimension>";
         String v = "<gating:vertex><gating:coordinate data-type:value=\"%s\"/><gating:coordinate data-type:value=\"%s\"/></gating:vertex>";
         StringBuilder x = new StringBuilder();
         x.append("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<Workspace version=\"20.0\" xmlns:gating=\"http://www.isac-net.org/std/Gating-ML/v2.0/gating\""
                 + " xmlns:data-type=\"http://www.isac-net.org/std/Gating-ML/v2.0/datatypes\" xmlns:transforms=\"http://www.isac-net.org/std/Gating-ML/v2.0/transformations\">\n");
-        x.append("<SampleList><Sample>\n<DataSet uri=\"").append(fcs.toURI().toString()).append("\" sampleID=\"1\"/>\n");
+        x.append("<SampleList><Sample>\n<DataSet uri=\"").append(uri).append("\" sampleID=\"1\"/>\n");
         x.append("<Transformations>\n");
         x.append("<transforms:linear transforms:minRange=\"0\" transforms:maxRange=\"262144\" transforms:gain=\"1\"><data-type:parameter data-type:name=\"FSC-A\"/></transforms:linear>\n");
         x.append("<transforms:linear transforms:minRange=\"0\" transforms:maxRange=\"262144\" transforms:gain=\"1\"><data-type:parameter data-type:name=\"SSC-A\"/></transforms:linear>\n");
@@ -177,7 +181,7 @@ final class TestData {
             x.append("<transforms:biex transforms:length=\"256\" transforms:maxRange=\"4194304\" transforms:neg=\"0\" transforms:width=\"-10\" transforms:pos=\"6.2\">"
                     + "<data-type:parameter data-type:name=\"" + p + "\"/></transforms:biex>\n");
         x.append("</Transformations>\n");
-        x.append("<SampleNode name=\"").append(fcs.getName()).append("\" count=\"").append(nAll).append("\" sampleID=\"1\">\n<Subpopulations>\n");
+        x.append("<SampleNode name=\"").append(fcsName).append("\" count=\"").append(nAll).append("\" sampleID=\"1\">\n<Subpopulations>\n");
         x.append("<Population name=\"Lymphocytes\" count=\"").append(nLymph).append("\"><Graph><Axis dimension=\"x\" name=\"Comp-BV650-A\"/><Axis dimension=\"y\" name=\"Comp-FITC-A\"/></Graph>\n");
         x.append("<Gate gating:id=\"ID1\"><gating:PolygonGate eventsInside=\"1\">").append(String.format(dim, "FSC-A")).append(String.format(dim, "SSC-A"));
         for (double[] p : LYMPH) x.append(String.format(java.util.Locale.ROOT, v, p[0], p[1]));

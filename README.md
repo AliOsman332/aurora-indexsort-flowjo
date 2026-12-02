@@ -1,225 +1,204 @@
 # Aurora IndexSort Viewer for FlowJo
 
-A FlowJo v10 plugin that shows **which 96-well plate well each index-sorted event went to** on a
-Cytek Aurora CS. Hover a dot on the plot to see its well; hover or click a well to find its event.
+[![build](https://github.com/AliOsman332/aurora-indexsort-flowjo/actions/workflows/build.yml/badge.svg)](https://github.com/AliOsman332/aurora-indexsort-flowjo/actions/workflows/build.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-It joins the sort FCS file to the SpectroFlo CS sort result (`.SPR`, XML) by the `SEQUENCE`
-parameter: each `SortLocationResult` in the SPR lists the `SEQUENCE` value(s) of the event(s) sorted
-into a plate `Position`. It does not guess from event order.
+**See which well of the 96-well plate every index-sorted cell went to, inside FlowJo.**
 
-![Viewer: hover shows the well](docs/viewer-hover.png)
+If you index-sort single cells on a **Cytek Aurora CS**, SpectroFlo CS saves which event went to
+which well in a `.SPR` file next to your `.fcs`. FlowJo can't read that file. This plugin can: hover
+any sorted cell on a plot to see its well, or click a well to find its cell, overlaid on all events
+of the tube or on any gate from your FlowJo workspace.
 
-*Screenshots use synthetic test data.*
+![Hover a sorted cell to see its well](docs/viewer-workspace-gates.png)
 
-## Download and install
+*All screenshots and example files use synthetic data.*
 
-1. Download [`release/AuroraIndexSortViewer.jar`](release/AuroraIndexSortViewer.jar) (click it, then the download button).
-2. Quit FlowJo. Remove any older `AuroraIndexSortViewer.jar` from your plugins folder (don't keep two versions).
-3. Copy the new JAR into your FlowJo plugins folder.
-4. If FlowJo doesn't scan that folder yet: **FlowJo → Preferences → Diagnostics → Scan for plugins**, and choose the folder.
-5. Restart FlowJo, select the original sort FCS sample, then **Workspace → Plugins → Aurora IndexSort Viewer**.
+## Features
 
-It also runs on its own: `java -jar AuroraIndexSortViewer.jar [original.fcs]`.
+- **Cell ↔ well in both directions.** Hover a dot: its well lights up on the plate. Hover or click a
+  well: its cell is ringed on the plot. Step through the sort order with ← / →.
+- **Finds the SPR file for you**: next to the FCS, in sub- and parent folders, or in folders you
+  picked before. Or choose the file or a folder yourself.
+- **Whole-tube context.** Open the SPR on the tube's all-events FCS to see sorted cells among every
+  other event.
+- **Your FlowJo gates.** Gates from the saved FlowJo workspace (`.wsp`) are listed automatically.
+  Pick one to show only that population, on the gate's own X/Y axes.
+- **Wrong-tube protection.** An SPR from another tube is refused, not silently mis-mapped.
+- **FlowJo-style axes**: linear, log, logicle (biexponential) and arcsinh, with zoom, pan, fit and
+  custom ranges.
+- **Exports**: a new FCS with `WELL_ID`, `WELL_ROW` and `WELL_COLUMN` channels for gating wells in
+  native FlowJo plots, a CSV of cell → well with all values, and a PNG of the plot.
+- Read-only: your original files and workspace are never changed.
 
-## Finding the SPR file
+## Quick start
 
-The viewer looks for the SPR automatically in:
+1. **Download** `AuroraIndexSortViewer.jar` from the [latest release](https://github.com/AliOsman332/aurora-indexsort-flowjo/releases/latest)
+   (or from [`release/`](release/) in this repository).
+2. **Install**: quit FlowJo, put the JAR in your FlowJo plugins folder, and remove any older
+   version of it. If FlowJo doesn't scan that folder yet: **Preferences → Diagnostics → Scan for
+   plugins**, and choose the folder. Restart FlowJo.
+3. **Run**: select a sample (or a gated population) in the workspace, then
+   **Workspace → Plugins → Aurora IndexSort Viewer**.
 
-- the FCS file's folder and its subfolders (2 levels),
-- the folder one level up and its subfolders (so `Experiment/FCS/` + `Experiment/SPR/` works),
-- every folder you pointed it to before.
+**Requirements:** FlowJo v10 (Java 8 or newer, as bundled with FlowJo); the original files from
+SpectroFlo CS. Pure Java, so it runs wherever FlowJo does (used by the author on macOS). It also runs without FlowJo:
+`java -jar AuroraIndexSortViewer.jar [file.fcs]`.
 
-An SPR is used automatically when it names this FCS and all its events are in it, when its
-`SEQUENCE` values match the FCS exactly (so a **renamed FCS still works**), or when it passes the
-same-tube check below. If two different SPRs both fit, you're asked.
+**Try it without your own data:** open [`examples/Demo_Tube1_AllEvents.fcs`](examples/) (in FlowJo
+or with `java -jar`). It finds its SPR and `Demo.wsp` automatically. Try the Background list, and
+apply `Demo_Tube2_Plate.SPR` by hand to see the wrong-tube check.
 
-### Parent files and the same-tube check
+## Workflow
 
-You can open the SPR on the **parent FCS** (the file with every acquired event) to see the sorted
-cells among all the others. `SEQUENCE` values are event counters, so a parent file contains the
-`SEQUENCE` numbers of every sort, from any tube. Matching numbers alone can't tell tubes apart, and
-0.3 accepted tube 1's SPR on tube 2's parent.
+```
+Aurora CS index sort (SpectroFlo CS)
+  ├── Plate_001.fcs   index-sorted cells, with a SEQUENCE parameter
+  ├── Plate_001.SPR   which SEQUENCE went to which well
+  └── (optional) the tube's all-events FCS
+          │
+FlowJo: add the FCS, gate as usual, save the workspace
+          │
+Run the plugin on the sample or a gated population
+          │
+Hover cells / click wells · pick a gate as background · export wells
+```
 
-From 0.4 the viewer finds the index-sort FCS the SPR was written for (the file named inside the SPR,
-searched near the SPR, near the open file, and in remembered folders). It then compares that file's
-events with the open file's events that have the same `SEQUENCE`:
+1. **Keep the files SpectroFlo CS wrote.** The `.SPR` must stay next to its `.fcs` (or one folder
+   up or down). Don't rename the `.SPR`. Renaming the `.fcs` is fine.
+2. **Open the index-sort FCS** to see just the sorted cells, or the tube's **all-events FCS** to see
+   them among everything else.
+3. **Pick a background** in the *Background* list: all events, none, any gate from the saved
+   workspace, or a population FCS exported from FlowJo. Choosing a gate switches the plot to that
+   gate's axes. Sorted cells outside the gate become open circles (or hide them with *Sorted cells
+   in gate only*).
+4. **Check the numbering.** SPR positions are 0-based by default (`0 = A1`), which matched the
+   files this was developed with. If your first cell should be in A1 but shows in A2, switch
+   *SPR numbering* to `1 = A1`.
 
-- **Same tube** (≥ 90% of sorted events have identical scatter values): used, shown as "✓ same tube".
-- **Different tube**: refused ("Wrong tube"), and listed as "✗ DIFFERENT TUBE" in the SPR list.
-- **Sort FCS not found**: you're asked to **Locate sort FCS…**, or to use the SPR anyway (then the
-  window shows "⚠ TUBE NOT VERIFIED"). Such an SPR is never picked automatically.
+### How cells are matched to wells
 
-![Wrong tube](docs/wrong-tube-dialog.png)
-
-If nothing fits, a dialog opens:
-
-![Locate SPR dialog](docs/locate-spr-dialog.png)
-
-- **Choose SPR file…** – pick the `.SPR` yourself. If it was written for a different file name, or
-  some of its events are missing, you're shown the counts and asked to confirm.
-- **Search a folder…** – pick a folder; it and its subfolders (4 levels) are searched.
-
-Either way the folder is **remembered**, so next time it's found automatically. Use
-**File → Change SPR file…** to switch SPR in an open viewer, and **File → Forget remembered SPR
-folders** to reset the list.
+Each `SortLocationResult` in the SPR lists the `SEQUENCE` value(s) of the event(s) sorted into a
+plate `Position`. The plugin joins on that value, never on event order. `SEQUENCE` numbers are
+event counters, so an all-events file contains the numbers from every sort. When an SPR is used on
+a file other than its own, the plugin finds the SPR's own index-sort FCS and checks that the cells
+with the same `SEQUENCE` have identical scatter values. A different tube is refused. Details:
+[docs/FILE-FORMATS.md](docs/FILE-FORMATS.md).
 
 ## Using the viewer
 
 | Action | Result |
 |---|---|
-| Hover a dot | Well, sort order, FCS event, SEQUENCE and values; the well lights up on the plate |
-| Hover a well | Its event(s) are ringed on the plot |
-| Click a dot / well | Select it; click again to cycle overlapping events |
-| ← / → | Step through the sorted events in sort order |
-| Esc | Clear the selection |
-| Scroll | Zoom both axes around the cursor (Shift: X only, Alt/Option: Y only) |
-| Drag a box | Zoom into it |
-| Right-drag or Shift+drag | Pan |
-| Double-click | Fit data |
-| **T** buttons | Linear, log, logicle (T/M/W/A) or arcsinh per axis; Fit data, Full range, Customize axis |
+| Hover a dot | Well, sort order, event, SEQUENCE and values; the well lights up |
+| Hover / click a well | Its cell is ringed / selected (click again to cycle if several) |
+| ← / →, Esc | Next / previous cell in sort order; clear selection |
+| Scroll | Zoom around the cursor (Shift: X only, Alt/Option: Y only) |
+| Drag a box · right-drag or Shift+drag · double-click | Zoom in · pan · fit |
+| **T** buttons | Linear, log, logicle or arcsinh per axis; fit, full range, custom T/M/W/A |
 | ⇄ | Swap X and Y |
-| Well labels | Label every visible dot with its well |
-| Background | For a parent file: show all events, none, or a gated population in grey behind the sorted cells |
-| Sorted cells in gate only | With a population selected: hide sorted cells outside the gate (otherwise they're open circles, and their wells are pale on the plate) |
-| SPR numbering | `0 = A1` (default, matched the real files) or `1 = A1`. Confirm against SpectroFlo |
+| Background | All events, none, FlowJo gates, or a loaded population |
+| File menu | Open FCS, change SPR, load population or workspace, exports |
 
-Your axis choices, transforms, dot size and other display options are remembered between sessions.
+Axis choices, transforms and display options are remembered between sessions.
 
-### Gated populations
-
-Three ways to get your FlowJo gates into the viewer:
-
-0. **From the saved FlowJo workspace (easiest):** when a parent file opens, the viewer looks for a
-   saved `.wsp` that contains it: in the file's folder, one folder up (2 levels), and in folders
-   you picked before. Every gate of that sample is listed under **Background** as
-   `FlowJo: Lymphocytes`, `FlowJo:    CD4+`, … Pick one: the grey events become that population
-   and the X/Y axes switch to the axes that gate was drawn on. If the workspace is somewhere else,
-   use **Background → Read gates from a FlowJo workspace…** (remembered). **Save the workspace in
-   FlowJo first**: unsaved gates aren't in the file.
-   - Polygon, rectangle (including quadrants), and ellipse gates are applied, through all parent
-     gates. Boolean (and/or/not) gates are listed but can't be applied.
-   - Gates on linear axes (FSC/SSC) are exact. Gates on biexponential axes use an approximation of
-     FlowJo's biex, so cells exactly on a curved edge can differ. If the count differs from FlowJo's,
-     the entry shows both, e.g. `(7031; FlowJo 7039 events)`.
-1. **From FlowJo (automatic):** select the gated population (e.g. *Lymphocytes / CD4+*) and run the
-   plugin. If FlowJo tells the plugin the population is gated, you're asked *Show the sorted cells
-   over the gated population?* Answer yes: FlowJo exports the population's events to the plugin, the
-   viewer opens on the parent file with that population as the background, and the X/Y axes default
-   to the gate's axes. The membership is FlowJo's own (exact). The axes come from the matching gate in
-   the saved workspace (matched by name and event count); without a workspace, from what FlowJo
-   passes to the plugin. (A copy of that is saved as `aurora-indexsort-last-query.xml` in the system
-   temp folder, to help fix any layout the plugin doesn't expect.) You can still change the axes. FlowJo adds an "Aurora IndexSort Viewer" node
-   under the population, which you can delete. *This route uses parts of the FlowJo plugin interface
-   that could not be tested outside FlowJo; if it doesn't appear, use route 2.*
-2. **From an exported FCS (always works):** in FlowJo, export the population as FCS with the
-   `SEQUENCE` parameter included, then in the viewer choose **Background → Load gated population…**
-   (or **File → Load gated population**). Load as many as you like and switch between them.
-
-A population exported from another tube is refused (its values don't match the open file).
+<details>
+<summary>More screenshots</summary>
 
 ![Background list with FlowJo gates](docs/background-list.png)
+![SPR not found](docs/locate-spr-dialog.png)
+![Wrong tube](docs/wrong-tube-dialog.png)
+![Well labels](docs/viewer-labels.png)
 
-### Exports (File menu, never overwrite an existing file)
+</details>
 
-- **Export FCS + wells…** – a new FCS with `WELL_ID` (1=A1 … 12=A12, 13=B1 … 96=H12; 0 = not
-  index-sorted), `WELL_ROW` (1–8) and `WELL_COLUMN` (1–12) appended. Original event bytes are copied
-  unchanged. Import it into FlowJo to gate on wells in native plots.
-- **Export well table (CSV)…** – one row per sorted event in sort order: well, row, column, SPR
-  position, FCS event, SEQUENCE and every raw parameter value.
-- **Save plot as PNG…** – the current plot at 2× resolution.
+### Getting your gates in
 
-## What's new in 0.5.0
+- **Saved workspace (easiest).** The `.wsp` that contains the file is found next to the FCS, one
+  folder up, or in folders you used before. Otherwise use *Background → Read gates from a FlowJo
+  workspace…*. Save the workspace in FlowJo first: unsaved gates aren't in the file. Polygon,
+  rectangle/quadrant and ellipse gates are applied through all their parent gates. Boolean gates
+  are listed but can't be applied. Gates on linear axes are exact. On biexponential axes FlowJo's
+  scaling is approximated, so a cell exactly on a curved edge can differ. If a count differs from
+  FlowJo's, both are shown.
+- **Run from a gated population.** Select the population in FlowJo and run the plugin. FlowJo hands
+  over that population's exact events. FlowJo adds an "Aurora IndexSort Viewer" node under it,
+  which you can delete.
+- **Exported population FCS.** Export the population from FlowJo as FCS, including the `SEQUENCE`
+  parameter, then *Background → Load exported population FCS…*.
 
-- **Gates read from the saved FlowJo workspace** (.wsp): found automatically, listed under
-  Background, applied to the parent file, with FlowJo's count shown when it differs.
-- **Gate axes fixed**: choosing a gate (or running the plugin from a gated population) uses that
-  gate's own X/Y axes. 0.4 could pick the first ancestor gate (often FSC/SSC) instead.
+### Exports (never overwrite existing files)
 
-## What's new in 0.4.0
+- **FCS + wells**: your FCS with `WELL_ID` (1 = A1 … 12 = A12, 13 = B1 … 96 = H12, 0 = not sorted),
+  `WELL_ROW` (1–8) and `WELL_COLUMN` (1–12) added. Original event data is copied byte for byte. Gate
+  on these in any native FlowJo plot.
+- **Well table (CSV)**: one row per sorted cell in sort order: well, row, column, SPR position, FCS
+  event, SEQUENCE and every parameter.
+- **Plot as PNG** at 2× resolution.
 
-- **Same-tube check**: an SPR from another tube can no longer be applied to a parent file (see above).
-  Opening a parent now picks the right tube's SPR automatically when its sort FCS is nearby.
-- **Gated populations** as background, from FlowJo directly or from an exported FCS, with the gate's
-  axes as default. Sorted cells outside the gate are drawn as open circles or hidden.
-- Window shows whether the tube was verified.
+## FAQ
 
-## What's new in 0.3.0 (compared with 0.2)
+**The plugin doesn't appear in FlowJo.** Check the JAR is in the folder set under *Preferences →
+Diagnostics*, that only one version is there, and restart FlowJo.
 
-- **Manual SPR locating**: choose an SPR file or a folder to search, remembered for next time;
-  automatic search now also covers subfolders, the parent folder and remembered folders; renamed FCS
-  files are matched by `SEQUENCE`; duplicate SPR copies aren't treated as conflicts; **File → Change SPR file…**.
-- **Faster**: bulk FCS reading (one read instead of one system call per value), column storage
-  (half the memory), transformed values cached per axis so zoom/pan don't recompute them, and a
-  logicle solver about 4× faster than 0.2's bisection with the same result (max difference 4e-16).
-  A 1,000,000-event file reads in about 0.1–0.25 s.
-- Loading runs off the FlowJo UI thread.
-- Hovering a plate well rings its events; ← / → step through sort order; double-click fits; pan by
-  right-drag or Shift+drag; swap axes; minor log ticks and 10ⁿ tick labels.
-- FCS files that also contain non-sorted events now open (shown in grey) instead of failing.
-- FCS TEXT with escaped delimiters is read correctly (0.2 refused these files) and written correctly on export.
-- New CSV and PNG exports; FCS export writes the optional CRC field and handles files over 100 MB.
-- Settings remembered between sessions.
-- Readable source, a build script and automated tests.
+**"No SPR file was found."** Choose the `.SPR` yourself or a folder to search. That folder is
+remembered for next time.
 
-## Build from source
+**"Wrong tube."** The SPR was written for another tube's sort. Use the SPR from the same tube.
 
-Needs a JDK 9 or newer (output is Java 8 bytecode, which FlowJo v10 accepts).
+**"Tube not verified."** The SPR's own index-sort FCS (named inside the SPR) wasn't found near
+either file. Use *Locate sort FCS…* to point to it.
+
+**My gates aren't listed.** Save the workspace in FlowJo, then use *Read gates from a FlowJo
+workspace…* if it isn't next to the FCS.
+
+**Cells are one well off.** Switch *SPR numbering* between `0 = A1` and `1 = A1`, and confirm with
+SpectroFlo CS.
+
+**Does it support 384-well plates?** Not yet. Only 96-well plates are supported.
+
+## Limitations
+
+- Original Aurora CS list-mode FCS 3.x (32-bit float) with a `SEQUENCE` parameter; 96-well plates.
+- The viewer draws its own plot window. FlowJo's plugin interface has no hook for hover labels in
+  FlowJo's own graphs. Use the FCS + wells export to gate wells in native plots.
+- Transforms are FlowJo-style, not pixel-identical to FlowJo.
+- Well assignments are the recorded sort events, not proof that a cell landed in the well.
+- Developed and tested against synthetic files modelled on real Aurora CS output, and used on real
+  data by the author. Please [report](../../issues/new/choose) files that don't work.
+
+## Building from source
+
+Needs a JDK 9 or newer. The output is Java 8 bytecode.
 
 ```sh
-./build.sh          # -> dist/AuroraIndexSortViewer.jar
-./test.sh           # build + 64 headless tests on synthetic Aurora-like data
-xvfb-run ./test.sh gui   # also drive the real window with java.awt.Robot (22 checks, writes docs/*.png)
+./build.sh                  # → dist/AuroraIndexSortViewer.jar
+./test.sh                   # build + headless tests on synthetic data
+xvfb-run ./test.sh gui      # also drive the real window (or run on a desktop without xvfb-run)
+./test.sh examples          # regenerate the synthetic files in examples/
 ```
 
-`build.sh` compiles against small **compile-only stubs** of the FlowJo plugin API in `stubs/`
-(the same five types 0.2 used). They are not packaged into the JAR; FlowJo supplies the real
-classes at runtime. To compile against FlowJo's own library instead:
+`build.sh` compiles against small compile-only stubs of the FlowJo plugin API (`stubs/`). They are
+not packaged; FlowJo supplies the real classes. To compile against FlowJo's own library:
+`FLOWJO_JAR=/path/to/flowjo-plugin-library.jar ./build.sh`.
 
-```sh
-FLOWJO_JAR=/path/to/FlowJo/plugin-library.jar ./build.sh
-```
-
-### Source layout
-
-| File | Purpose |
+| Source | Purpose |
 |---|---|
-| `src/aurora/AuroraIndexSortPlugin.java` | FlowJo `PopulationPluginInterface` adapter; opens the viewer for the selected sample |
-| `src/aurora/Loader.java` | Open flow: background loading, SPR auto-detection, manual file/folder dialogs |
-| `src/aurora/SprLocator.java` | Folder search and SPR ranking |
-| `src/aurora/FcsFile.java` / `SprFile.java` | FCS 3.x and SPR readers |
-| `src/aurora/SortData.java` | FCS ↔ SPR join by SEQUENCE |
-| `src/aurora/Axis.java` | Transforms (linear/log/logicle/arcsinh), ticks, zoom |
-| `src/aurora/Viewer.java` | Window, plot and plate |
-| `src/aurora/Workspace.java` | Reads gates and transforms from a FlowJo .wsp and applies them |
-| `src/aurora/TubeCheck.java` / `Population.java` / `FlowJoQuery.java` | Same-tube check, gated populations, FlowJo population query |
-| `src/aurora/Exports.java` | FCS + wells and CSV exports |
-| `src/aurora/Settings.java` | Remembered folders and display options |
-| `test/` | Synthetic data generator, headless tests, GUI test, and the 0.2 JAR for regression checks |
+| `AuroraIndexSortPlugin.java` | FlowJo plugin entry point |
+| `Loader.java`, `SprLocator.java`, `TubeCheck.java` | Opening, SPR search, same-tube check |
+| `FcsFile.java`, `SprFile.java`, `SortData.java` | File readers and the SEQUENCE join |
+| `Workspace.java`, `Population.java`, `FlowJoQuery.java` | FlowJo gates and populations |
+| `Viewer.java`, `Axis.java` | Window, plot, plate, transforms |
+| `Exports.java`, `Settings.java` | Exports; remembered settings |
 
-## Supported files and limits
+See [CONTRIBUTING.md](CONTRIBUTING.md) and the [changelog](CHANGELOG.md).
 
-- Original Cytek Aurora CS FCS 3.x, list mode, 32-bit float, single data
-  set, with a `SEQUENCE` parameter; up to 100 million values.
-- SPR as written by SpectroFlo CS; 96-well plates only.
-- Well assignments are recorded index-sort events, not proof of physical deposition.
-- The viewer does not read FlowJo workspace gates, compensation or transforms; its logicle is the
-  Parks/Moore T, M, W, A form and isn't guaranteed to match FlowJo pixel-for-pixel.
-- FlowJo's plugin API has no documented hook for hover labels in FlowJo's own graph windows, so the
-  viewer opens its own window. The FCS + wells export is the way to get wells into native plots.
+## Citing
 
-## Testing status
+If this plugin helps your work, please cite it. GitHub's *Cite this repository* button uses
+[CITATION.cff](CITATION.cff).
 
-- Automated: 64 headless tests (FCS/SPR parsing, SPR search incl. sibling, remembered, renamed and
-  ambiguous cases, same-tube check on two synthetic tubes, gated populations, FlowJo query parsing,
-  workspace gates (polygon, nested rectangle on biex axes, ellipse) checked against independent counts,
-  exports byte-for-byte, transforms, 1M-event performance) and a regression check that the current
-  version gives the identical event → position mapping and values as the 0.2 JAR. 22 GUI checks drive
-  the real window under Xvfb (hover, plate click, arrow keys, zoom, pan, locate dialog, remembered
-  folder, gated population with gate axes, wrong-tube refusal, workspace gates and their axes, PNG).
-- The workspace reader was built from FlowJo 10's documented Gating-ML layout and tested on a
-  synthetic workspace; it hasn't seen one of your real `.wsp` files yet.
-- All tests use synthetic files that mimic the real layout; real Aurora files were not available.
-  The same-tube check assumes the index-sort FCS events have the same scatter values as the same
-  `SEQUENCE` events in the parent file (they are the same acquisition).
-- 0.3 was confirmed working in FlowJo by the user. 0.4's whole-sample route is unchanged; the
-  gated-population-from-FlowJo route is **not tested inside FlowJo**.
+## License and trademarks
+
+[MIT](LICENSE). This project is not affiliated with or endorsed by Cytek Biosciences or BD
+Biosciences. Aurora, SpectroFlo and Cytek are trademarks of Cytek Biosciences; FlowJo is a trademark
+of Becton, Dickinson and Company. For research use only.

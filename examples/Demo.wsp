@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Workspace version="20.0" xmlns:gating="http://www.isac-net.org/std/Gating-ML/v2.0/gating" xmlns:data-type="http://www.isac-net.org/std/Gating-ML/v2.0/datatypes" xmlns:transforms="http://www.isac-net.org/std/Gating-ML/v2.0/transformations">
+<SampleList><Sample>
+<DataSet uri="file:Demo_Tube1_AllEvents.fcs" sampleID="1"/>
+<Transformations>
+<transforms:linear transforms:minRange="0" transforms:maxRange="262144" transforms:gain="1"><data-type:parameter data-type:name="FSC-A"/></transforms:linear>
+<transforms:linear transforms:minRange="0" transforms:maxRange="262144" transforms:gain="1"><data-type:parameter data-type:name="SSC-A"/></transforms:linear>
+<transforms:biex transforms:length="256" transforms:maxRange="4194304" transforms:neg="0" transforms:width="-10" transforms:pos="6.2"><data-type:parameter data-type:name="Comp-BV650-A"/></transforms:biex>
+<transforms:biex transforms:length="256" transforms:maxRange="4194304" transforms:neg="0" transforms:width="-10" transforms:pos="6.2"><data-type:parameter data-type:name="Comp-FITC-A"/></transforms:biex>
+</Transformations>
+<SampleNode name="Demo_Tube1_AllEvents.fcs" count="20000" sampleID="1">
+<Subpopulations>
+<Population name="Lymphocytes" count="12734"><Graph><Axis dimension="x" name="Comp-BV650-A"/><Axis dimension="y" name="Comp-FITC-A"/></Graph>
+<Gate gating:id="ID1"><gating:PolygonGate eventsInside="1"><gating:dimension><data-type:fcs-dimension data-type:name="FSC-A"/></gating:dimension><gating:dimension><data-type:fcs-dimension data-type:name="SSC-A"/></gating:dimension><gating:vertex><gating:coordinate data-type:value="45000.0"/><gating:coordinate data-type:value="12000.0"/></gating:vertex><gating:vertex><gating:coordinate data-type:value="95000.0"/><gating:coordinate data-type:value="12000.0"/></gating:vertex><gating:vertex><gating:coordinate data-type:value="95000.0"/><gating:coordinate data-type:value="45000.0"/></gating:vertex><gating:vertex><gating:coordinate data-type:value="70000.0"/><gating:coordinate data-type:value="48000.0"/></gating:vertex><gating:vertex><gating:coordinate data-type:value="45000.0"/><gating:coordinate data-type:value="30000.0"/></gating:vertex></gating:PolygonGate></Gate>
+<Subpopulations>
+<Population name="CD4+" count="4727">
+<Gate gating:id="ID2"><gating:RectangleGate eventsInside="1"><gating:dimension gating:min="300"><data-type:fcs-dimension data-type:name="Comp-BV650-A"/></gating:dimension><gating:dimension gating:max="2000"><data-type:fcs-dimension data-type:name="Comp-FITC-A"/></gating:dimension></gating:RectangleGate></Gate>
+<Subpopulations>
+<Population name="Blob" count="1374"><Gate gating:id="ID3"><gating:EllipsoidGate eventsInside="1"><gating:dimension><data-type:fcs-dimension data-type:name="FSC-A"/></gating:dimension><gating:dimension><data-type:fcs-dimension data-type:name="SSC-A"/></gating:dimension><gating:foci><gating:vertex><gating:coordinate data-type:value="70000.0"/><gating:coordinate data-type:value="30000.0"/></gating:vertex><gating:vertex><gating:coordinate data-type:value="70000.0"/><gating:coordinate data-type:value="30000.0"/></gating:vertex></gating:foci><gating:edge><gating:vertex><gating:coordinate data-type:value="82000.0"/><gating:coordinate data-type:value="30000.0"/></gating:vertex><gating:vertex><gating:coordinate data-type:value="70000.0"/><gating:coordinate data-type:value="42000.0"/></gating:vertex><gating:vertex><gating:coordinate data-type:value="58000.0"/><gating:coordinate data-type:value="30000.0"/></gating:vertex><gating:vertex><gating:coordinate data-type:value="70000.0"/><gating:coordinate data-type:value="18000.0"/></gating:vertex></gating:edge></gating:EllipsoidGate></Gate></Population>
+</Subpopulations></Population>
+<NotNode name="Not CD4+" count="1"><Dependents><Dependent name="CD4+"/></Dependents></NotNode>
+</Subpopulations></Population>
+</Subpopulations></SampleNode>
+</Sample></SampleList></Workspace>

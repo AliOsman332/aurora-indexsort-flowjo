@@ -11,3 +11,6 @@ java -Djava.util.prefs.userRoot="$PWD/build/prefs" -Dlegacy.jar=test/legacy/Auro
 if [[ "${1:-}" == "gui" ]]; then
   java -Djava.util.prefs.userRoot="$PWD/build/prefs" -cp "$CP" aurora.GuiTest docs
 fi
+if [[ "${1:-}" == "examples" ]]; then
+  java -cp "$CP" aurora.MakeExamples examples
+fi

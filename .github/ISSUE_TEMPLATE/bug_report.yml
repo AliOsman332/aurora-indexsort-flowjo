@@ -1,0 +1,39 @@
+name: Bug report
+description: Something doesn't work as expected
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: "Please don't attach patient or unpublished data."
+  - type: input
+    id: version
+    attributes:
+      label: Plugin version
+      description: Shown in the viewer's title bar, e.g. 0.5.0
+    validations:
+      required: true
+  - type: input
+    id: env
+    attributes:
+      label: FlowJo version, SpectroFlo CS version, operating system
+      placeholder: FlowJo 10.10, SpectroFlo CS 1.3, macOS 15
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What you did, what you expected, what happened instead. Screenshots and error messages help.
+    validations:
+      required: true
+  - type: textarea
+    id: files
+    attributes:
+      label: Files involved
+      description: Which files were opened (FCS, SPR, workspace) and where they were relative to each other.
+  - type: textarea
+    id: query
+    attributes:
+      label: FlowJo query (if run from a gated population)
+      description: Contents of aurora-indexsort-last-query.xml from your system temp folder.
+      render: xml
