@@ -45,6 +45,29 @@ final class FlowJoQuery {
         return null;
     }
 
+    static int depth(org.w3c.dom.Node n) {
+        int d = 0;
+        while ((n = n.getParentNode()) != null) d++;
+        return d;
+    }
+
+    /** Nearest enclosing Population element. */
+    static Element owner(Element e) {
+        for (org.w3c.dom.Node n = e.getParentNode(); n instanceof Element; n = n.getParentNode())
+            if (local(((Element) n).getTagName()).equalsIgnoreCase("Population")) return (Element) n;
+        return null;
+    }
+
+    /** Saves the last query FlowJo sent, to help diagnose layouts this parser doesn't expect. */
+    static void saveForDiagnosis(String xml) {
+        if (xml == null) return;
+        try {
+            java.nio.file.Files.write(new java.io.File(System.getProperty("java.io.tmpdir"), "aurora-indexsort-last-query.xml").toPath(),
+                    xml.getBytes(StandardCharsets.UTF_8));
+        } catch (Throwable ignored) {
+        }
+    }
+
     static FlowJoQuery parse(String xml) {
         FlowJoQuery q = new FlowJoQuery();
         if (xml == null) return q;
@@ -59,12 +82,28 @@ final class FlowJoQuery {
             return q;
         }
         NodeList all = doc.getElementsByTagName("*");
-        Element lastGate = null;
+        // The target population is the most deeply nested named Population; its own gate defines it.
+        Element target = null;
+        int targetDepth = -1;
+        List<Element> gates = new ArrayList<Element>();
         for (int i = 0; i < all.getLength(); i++) {
             Element e = (Element) all.item(i);
             String n = local(e.getTagName());
-            if (n.matches("(?i)(Rectangle|Polygon|Ellipsoid|Ellipse|Curly|Quadrant|Range|Spider)Gate|Quadrant")) lastGate = e;
-            if (n.equalsIgnoreCase("Population") && attr(e, "name") != null) q.population = attr(e, "name");
+            if (n.matches("(?i)(Rectangle|Polygon|Ellipsoid|Ellipse|Curly|Quadrant|Range|Spider)Gate|Quadrant")) gates.add(e);
+            if (n.equalsIgnoreCase("Population") && attr(e, "name") != null && depth(e) >= targetDepth) {
+                target = e;
+                targetDepth = depth(e);
+            }
+        }
+        if (target != null) q.population = attr(target, "name");
+        Element lastGate = null;
+        for (Element g : gates) if (target != null && owner(g) == target) lastGate = g;
+        if (lastGate == null) {
+            int best = -1;
+            for (Element g : gates) if (depth(g) >= best) {
+                best = depth(g);
+                lastGate = g;
+            }
         }
         if (lastGate == null) return q;
         q.gated = true;

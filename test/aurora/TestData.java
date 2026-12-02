@@ -157,4 +157,56 @@ final class TestData {
         o.write(b, (int) from, len);
         return o.toByteArray();
     }
+
+    /**
+     * A FlowJo-10-style workspace for {@code fcs}: Lymphocytes (polygon on FSC-A/SSC-A) > CD4+
+     * (rectangle on Comp-BV650-A/Comp-FITC-A, biex axes) > Blob (ellipse on FSC-A/SSC-A), plus a
+     * Boolean node. Counts are the caller's.
+     */
+    static void writeWsp(File wsp, File fcs, int nAll, int nLymph, int nCd4, int nBlob) throws IOException {
+        String dim = "<gating:dimension><data-type:fcs-dimension data-type:name=\"%s\"/></gating:dimension>";
+        String v = "<gating:vertex><gating:coordinate data-type:value=\"%s\"/><gating:coordinate data-type:value=\"%s\"/></gating:vertex>";
+        StringBuilder x = new StringBuilder();
+        x.append("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<Workspace version=\"20.0\" xmlns:gating=\"http://www.isac-net.org/std/Gating-ML/v2.0/gating\""
+                + " xmlns:data-type=\"http://www.isac-net.org/std/Gating-ML/v2.0/datatypes\" xmlns:transforms=\"http://www.isac-net.org/std/Gating-ML/v2.0/transformations\">\n");
+        x.append("<SampleList><Sample>\n<DataSet uri=\"").append(fcs.toURI().toString()).append("\" sampleID=\"1\"/>\n");
+        x.append("<Transformations>\n");
+        x.append("<transforms:linear transforms:minRange=\"0\" transforms:maxRange=\"262144\" transforms:gain=\"1\"><data-type:parameter data-type:name=\"FSC-A\"/></transforms:linear>\n");
+        x.append("<transforms:linear transforms:minRange=\"0\" transforms:maxRange=\"262144\" transforms:gain=\"1\"><data-type:parameter data-type:name=\"SSC-A\"/></transforms:linear>\n");
+        for (String p : new String[]{"Comp-BV650-A", "Comp-FITC-A"})
+            x.append("<transforms:biex transforms:length=\"256\" transforms:maxRange=\"4194304\" transforms:neg=\"0\" transforms:width=\"-10\" transforms:pos=\"6.2\">"
+                    + "<data-type:parameter data-type:name=\"" + p + "\"/></transforms:biex>\n");
+        x.append("</Transformations>\n");
+        x.append("<SampleNode name=\"").append(fcs.getName()).append("\" count=\"").append(nAll).append("\" sampleID=\"1\">\n<Subpopulations>\n");
+        x.append("<Population name=\"Lymphocytes\" count=\"").append(nLymph).append("\"><Graph><Axis dimension=\"x\" name=\"Comp-BV650-A\"/><Axis dimension=\"y\" name=\"Comp-FITC-A\"/></Graph>\n");
+        x.append("<Gate gating:id=\"ID1\"><gating:PolygonGate eventsInside=\"1\">").append(String.format(dim, "FSC-A")).append(String.format(dim, "SSC-A"));
+        for (double[] p : LYMPH) x.append(String.format(java.util.Locale.ROOT, v, p[0], p[1]));
+        x.append("</gating:PolygonGate></Gate>\n<Subpopulations>\n");
+        x.append("<Population name=\"CD4+\" count=\"").append(nCd4).append("\">\n<Gate gating:id=\"ID2\"><gating:RectangleGate eventsInside=\"1\">"
+                + "<gating:dimension gating:min=\"300\"><data-type:fcs-dimension data-type:name=\"Comp-BV650-A\"/></gating:dimension>"
+                + "<gating:dimension gating:max=\"2000\"><data-type:fcs-dimension data-type:name=\"Comp-FITC-A\"/></gating:dimension>"
+                + "</gating:RectangleGate></Gate>\n<Subpopulations>\n");
+        x.append("<Population name=\"Blob\" count=\"").append(nBlob).append("\"><Gate gating:id=\"ID3\"><gating:EllipsoidGate eventsInside=\"1\">")
+                .append(String.format(dim, "FSC-A")).append(String.format(dim, "SSC-A")).append("<gating:foci>")
+                .append(String.format(java.util.Locale.ROOT, v, 70000.0, 30000.0)).append(String.format(java.util.Locale.ROOT, v, 70000.0, 30000.0))
+                .append("</gating:foci><gating:edge>");
+        double[][] edge = {{70000 + BLOB_R, 30000}, {70000, 30000 + BLOB_R}, {70000 - BLOB_R, 30000}, {70000, 30000 - BLOB_R}};
+        for (double[] p : edge) x.append(String.format(java.util.Locale.ROOT, v, p[0], p[1]));
+        x.append("</gating:edge></gating:EllipsoidGate></Gate></Population>\n");
+        x.append("</Subpopulations></Population>\n");
+        x.append("<NotNode name=\"Not CD4+\" count=\"1\"><Dependents><Dependent name=\"CD4+\"/></Dependents></NotNode>\n");
+        x.append("</Subpopulations></Population>\n</Subpopulations></SampleNode>\n</Sample></SampleList></Workspace>\n");
+        Files.write(wsp.toPath(), x.toString().getBytes(StandardCharsets.UTF_8));
+    }
+
+    static final double[][] LYMPH = {{45000, 12000}, {95000, 12000}, {95000, 45000}, {70000, 48000}, {45000, 30000}};
+    static final double BLOB_R = 12000;
+
+    /** Independent point-in-polygon on raw values (FSC/SSC are linear, so this is exact). */
+    static boolean inLymph(double x, double y) {
+        boolean in = false;
+        for (int i = 0, j = LYMPH.length - 1; i < LYMPH.length; j = i++)
+            if ((LYMPH[i][1] > y) != (LYMPH[j][1] > y) && x < (LYMPH[j][0] - LYMPH[i][0]) * (y - LYMPH[i][1]) / (LYMPH[j][1] - LYMPH[i][1]) + LYMPH[i][0]) in = !in;
+        return in;
+    }
 }

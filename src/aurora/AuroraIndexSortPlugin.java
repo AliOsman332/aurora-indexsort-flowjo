@@ -81,7 +81,9 @@ public final class AuroraIndexSortPlugin implements PopulationPluginInterface {
         }
         FlowJoQuery q = new FlowJoQuery();
         try {
-            q = FlowJoQuery.parse(FlowJoQuery.xmlOf(query));
+            String xml = FlowJoQuery.xmlOf(query);
+            FlowJoQuery.saveForDiagnosis(xml);
+            q = FlowJoQuery.parse(xml);
         } catch (Throwable ignored) {
         }
         boolean hasSequence = false;

@@ -56,7 +56,7 @@ import javax.swing.SwingUtilities;
 
 /** The viewer window: scatter plot of the sort FCS linked to a 96-well plate map. */
 public final class Viewer extends JFrame {
-    static final String VERSION = "0.4.0";
+    static final String VERSION = "0.5.0";
 
     static final Color DOT = new Color(27, 41, 76, 215);
     static final Color BACKGROUND_DOT = new Color(150, 156, 165);
@@ -232,13 +232,15 @@ public final class Viewer extends JFrame {
         labels.addActionListener(change);
         square.addActionListener(change);
         onlyInPop.addActionListener(change);
-        rebuildBackgroundBox(d.populations.isEmpty() ? 0 : 1 + d.populations.size());
+        lastBackground = d.populations.isEmpty() ? ALL : d.populations.get(d.populations.size() - 1);
+        rebuildBackgroundBox(lastBackground);
         backgroundBox.addActionListener(new ActionListener() {
             public void actionPerformed(ActionEvent e) {
                 backgroundChanged();
             }
         });
         if (!d.populations.isEmpty()) applyGateAxes(d.populations.get(d.populations.size() - 1));
+        findWorkspace();
         dots.addChangeListener(new javax.swing.event.ChangeListener() {
             public void stateChanged(javax.swing.event.ChangeEvent e) {
                 saveView();
@@ -266,6 +268,7 @@ public final class Viewer extends JFrame {
         String s = "FCS: " + d.fcs.file.getName() + "   •   SPR: " + d.spr.file.getName() + "   •   "
                 + d.indexed.length + " indexed / " + d.eventCount() + " events";
         if (d.sprMissing > 0) s += "   •   ⚠ " + d.sprMissing + " SPR events not in this FCS";
+        if (workspace != null) s += "   •   gates: " + workspace.file.getName();
         if (d.check != null)
             s += d.check.status == TubeCheck.Status.VERIFIED ? "   •   ✓ same tube" : "   •   ⚠ TUBE NOT VERIFIED";
         return s;
@@ -295,6 +298,11 @@ public final class Viewer extends JFrame {
         file.add(item("Load gated population (FlowJo export)…", null, new Runnable() {
             public void run() {
                 loadPopulation();
+            }
+        }));
+        file.add(item("Read gates from a FlowJo workspace…", null, new Runnable() {
+            public void run() {
+                chooseWorkspace();
             }
         }));
         file.addSeparator();
@@ -485,13 +493,25 @@ public final class Viewer extends JFrame {
 
     // ---------------------------------------------------------------- background / populations
 
+    /** Entries behind the Background list: ALL, NONE, Population, Workspace.Pop, LOAD_FCS, LOAD_WSP. */
+    final List<Object> bgItems = new ArrayList<Object>();
+    static final String ALL = "All events", NONE = "None", LOAD_FCS = "Load exported population FCS…",
+            LOAD_WSP = "Read gates from a FlowJo workspace…";
+    /** The FlowJo workspace in use and this file's sample in it (null until found). */
+    Workspace workspace;
+    Workspace.Sample wsSample;
+    final java.util.Map<Workspace.Pop, Population> wsComputed = new java.util.HashMap<Workspace.Pop, Population>();
+
     Population activePopulation() {
-        int k = backgroundBox.getSelectedIndex() - 2;
-        return k >= 0 && k < d.populations.size() ? d.populations.get(k) : null;
+        int k = backgroundBox.getSelectedIndex();
+        Object o = k >= 0 && k < bgItems.size() ? bgItems.get(k) : null;
+        if (o instanceof Population) return (Population) o;
+        if (o instanceof Workspace.Pop) return wsComputed.get(o);
+        return null;
     }
 
     boolean showBackground() {
-        return d.indexed.length < d.eventCount() && backgroundBox.getSelectedIndex() != 1;
+        return d.indexed.length < d.eventCount() && bgItems.indexOf(NONE) != backgroundBox.getSelectedIndex();
     }
 
     /** Sorted cell is inside the active population (true when none is active). */
@@ -516,24 +536,68 @@ public final class Viewer extends JFrame {
         return a.length == 0 ? d.indexed : a;
     }
 
-    void rebuildBackgroundBox(int select) {
+    static String popLabel(Population p) {
+        String s = p.name + " (" + p.count;
+        if (p.flowJoCount >= 0 && p.flowJoCount != p.count) s += "; FlowJo " + p.flowJoCount;
+        return s + " events)";
+    }
+
+    /** Rebuilds the Background list and selects {@code select} (an entry object), or ALL. */
+    void rebuildBackgroundBox(Object select) {
         ActionListener[] ls = backgroundBox.getActionListeners();
         for (ActionListener l : ls) backgroundBox.removeActionListener(l);
         backgroundBox.removeAllItems();
-        backgroundBox.addItem("All events");
-        backgroundBox.addItem("None");
-        for (Population p : d.populations) backgroundBox.addItem("Gate: " + p.name + " (" + p.count + " events)");
-        backgroundBox.addItem("Load gated population…");
-        backgroundBox.setSelectedIndex(Math.max(0, Math.min(select, backgroundBox.getItemCount() - 2)));
+        bgItems.clear();
+        bgItems.add(ALL);
+        bgItems.add(NONE);
+        bgItems.addAll(d.populations);
+        if (wsSample != null) for (Workspace.Pop p : wsSample.all()) bgItems.add(p);
+        bgItems.add(LOAD_FCS);
+        bgItems.add(LOAD_WSP);
+        for (Object o : bgItems) {
+            if (o instanceof Population) backgroundBox.addItem("Gate: " + popLabel((Population) o));
+            else if (o instanceof Workspace.Pop) {
+                Workspace.Pop p = (Workspace.Pop) o;
+                StringBuilder ind = new StringBuilder();
+                for (int i = 0; i < p.depth; i++) ind.append("   ");
+                backgroundBox.addItem("FlowJo: " + ind + p.name + (p.flowJoCount >= 0 ? " (" + p.flowJoCount + ")" : "")
+                        + (p.usable() ? "" : " — can't apply"));
+            } else backgroundBox.addItem(o.toString());
+        }
+        int k = select == null ? 0 : bgItems.indexOf(select);
+        backgroundBox.setSelectedIndex(k < 0 ? 0 : k);
         for (ActionListener l : ls) backgroundBox.addActionListener(l);
         onlyInPop.setVisible(activePopulation() != null);
     }
 
+    Object lastBackground = ALL;
+
     void backgroundChanged() {
-        if (backgroundBox.getSelectedIndex() == backgroundBox.getItemCount() - 1) {
+        int k = backgroundBox.getSelectedIndex();
+        Object o = k >= 0 && k < bgItems.size() ? bgItems.get(k) : ALL;
+        if (o == LOAD_FCS) {
             loadPopulation();
             return;
         }
+        if (o == LOAD_WSP) {
+            chooseWorkspace();
+            return;
+        }
+        if (o instanceof Workspace.Pop && !wsComputed.containsKey(o)) {
+            Workspace.Pop wp = (Workspace.Pop) o;
+            Loader.busy(this, true);
+            try {
+                wsComputed.put(wp, Workspace.population(d.fcs, wsSample, wp, workspace.file));
+            } catch (Exception e) {
+                Loader.error(this, "Cannot apply FlowJo gate " + wp.path, e);
+                rebuildBackgroundBox(lastBackground);
+                refresh();
+                return;
+            } finally {
+                Loader.busy(this, false);
+            }
+        }
+        lastBackground = o;
         Population p = activePopulation();
         onlyInPop.setVisible(p != null);
         if (p != null) applyGateAxes(p);
@@ -548,14 +612,102 @@ public final class Viewer extends JFrame {
         if (yi >= 0) y.setSelectedIndex(yi);
     }
 
-    /** File → Load gated population: an FCS exported by FlowJo for one gate, matched by SEQUENCE. */
+    /** Uses a workspace: lists its gates for this file. Returns false if the file isn't in it. */
+    boolean useWorkspace(Workspace w) {
+        Workspace.Sample s = w.sampleFor(d.fcs.file);
+        if (s == null) return false;
+        workspace = w;
+        wsSample = s;
+        wsComputed.clear();
+        // a population handed over by FlowJo: take its axes from the matching workspace gate
+        for (Population p : d.populations) {
+            Workspace.Pop m = matchPopulation(s, p);
+            if (m != null && m.axes() != null) p.gateAxes = m.axes();
+        }
+        return true;
+    }
+
+    /**
+     * The workspace population that a FlowJo-exported population came from: same name (if known),
+     * and the same number of events (within 0.5%). Returns null if unsure.
+     */
+    static Workspace.Pop matchPopulation(Workspace.Sample s, Population p) {
+        Workspace.Pop best = null;
+        int matches = 0;
+        for (Workspace.Pop w : s.all()) {
+            if (w.flowJoCount < 0 || Math.abs(w.flowJoCount - p.count) > Math.max(2, p.count * 0.005)) continue;
+            boolean nameOk = p.name == null || p.name.equals(w.name) || p.name.endsWith("/" + w.name) || p.name.equals("Gated population");
+            if (!nameOk) continue;
+            if (best == null || Math.abs(w.flowJoCount - p.count) < Math.abs(best.flowJoCount - p.count)) best = w;
+            matches++;
+        }
+        return matches == 1 || (best != null && best.flowJoCount == p.count) ? best : null;
+    }
+
+    /** Looks for a saved FlowJo workspace containing this file (after the window opens). */
+    void findWorkspace() {
+        if (d.indexed.length >= d.eventCount()) return; // index-sort-only file: nothing to gate
+        new javax.swing.SwingWorker<Workspace, Void>() {
+            protected Workspace doInBackground() throws Exception {
+                for (File f : Workspace.findFor(d.fcs.file)) return Workspace.read(f);
+                return null;
+            }
+
+            protected void done() {
+                try {
+                    Workspace w = get();
+                    if (w != null && useWorkspace(w)) {
+                        Object keep = lastBackground;
+                        rebuildBackgroundBox(keep);
+                        Population p = activePopulation();
+                        if (p != null) applyGateAxes(p);
+                        files.setText(sourceText());
+                        refresh();
+                    }
+                } catch (Exception ignored) {
+                    // no workspace: the list keeps "Read gates from a FlowJo workspace…"
+                }
+            }
+        }.execute();
+    }
+
+    void chooseWorkspace() {
+        File start = Settings.folder("lastWspDir");
+        File f = Loader.chooseFile(this, "Choose the saved FlowJo workspace (.wsp) that contains " + d.fcs.file.getName(), "wsp",
+                start != null ? start : d.fcs.file.getAbsoluteFile().getParentFile());
+        if (f == null) {
+            rebuildBackgroundBox(lastBackground);
+            refresh();
+            return;
+        }
+        Settings.folder("lastWspDir", f.getAbsoluteFile().getParentFile());
+        try {
+            Workspace w = Workspace.read(f);
+            if (!useWorkspace(w)) {
+                JOptionPane.showMessageDialog(this, f.getName() + " has no sample for " + d.fcs.file.getName()
+                        + ".\nSave the workspace in FlowJo after adding this file, then try again.", "Not in this workspace", JOptionPane.WARNING_MESSAGE);
+                rebuildBackgroundBox(lastBackground);
+            } else {
+                rebuildBackgroundBox(lastBackground);
+                files.setText(sourceText());
+                if (wsSample.all().isEmpty())
+                    JOptionPane.showMessageDialog(this, "The workspace has no gates for " + d.fcs.file.getName() + " yet. Save it in FlowJo after gating.");
+                else backgroundBox.showPopup();
+            }
+        } catch (Exception e) {
+            rebuildBackgroundBox(lastBackground);
+            Loader.error(this, "Cannot read " + f.getName(), e);
+        }
+        refresh();
+    }
+
+    /** Background → Load exported population FCS: an FCS exported by FlowJo for one gate, matched by SEQUENCE. */
     void loadPopulation() {
-        final int previous = d.populations.isEmpty() ? 0 : backgroundBox.getItemCount() - 2;
         File start = Settings.folder("lastPopulationDir");
         final File f = Loader.chooseFile(this, "Choose the FCS FlowJo exported for a gated population (include SEQUENCE)", "fcs",
                 start != null ? start : d.fcs.file.getAbsoluteFile().getParentFile());
         if (f == null) {
-            rebuildBackgroundBox(Math.min(previous, 1 + d.populations.size()));
+            rebuildBackgroundBox(lastBackground);
             refresh();
             return;
         }
@@ -570,11 +722,15 @@ public final class Viewer extends JFrame {
                 Loader.busy(Viewer.this, false);
                 try {
                     Population p = get();
+                    if (wsSample != null) {
+                        Workspace.Pop m = matchPopulation(wsSample, p);
+                        if (m != null && m.axes() != null) p.gateAxes = m.axes();
+                    }
                     d.populations.add(p);
-                    rebuildBackgroundBox(1 + d.populations.size());
+                    rebuildBackgroundBox(p);
                     backgroundChanged();
                 } catch (Exception e) {
-                    rebuildBackgroundBox(0);
+                    rebuildBackgroundBox(lastBackground);
                     Loader.error(Viewer.this, "Cannot use " + f.getName(), e);
                     refresh();
                 }
@@ -1195,14 +1351,14 @@ public final class Viewer extends JFrame {
             }
             g.setClip(clip);
             g.setColor(Color.DARK_GRAY);
-            String count = visible + " / " + n + " indexed events displayed";
+            String count = visible + "/" + n + " sorted cells shown";
             Population pop = activePopulation();
             if (pop != null) {
                 int in = 0;
                 for (int e : d.indexed) if (pop.member[e]) in++;
-                count += " • " + in + " of " + n + " sorted cells in gate \"" + pop.name + "\"" + (onlyInPop.isSelected() ? "" : " (open circles = outside)");
+                count += " • " + in + "/" + n + " in gate " + pop.name.substring(pop.name.lastIndexOf('/') + 1) + (onlyInPop.isSelected() ? "" : " (open = outside)");
             }
-            if (showBackground()) count += " • " + background + (pop != null ? " gated" : " other") + " events (grey)";
+            if (showBackground()) count += " • " + background + " grey";
             if (js >= 0 && px[js] == Integer.MIN_VALUE) count += " • selected event is outside the view (Fit data)";
             g.drawString(count, l, t - 9);
             g.dispose();

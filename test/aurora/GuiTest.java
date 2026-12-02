@@ -345,6 +345,54 @@ public final class GuiTest {
         for (int i = 0; i < 50 && !finished.get(); i++) Thread.sleep(100);
         check(finished.get() && res.get() == null, "Manual: the wrong SPR is not used");
 
+        // 9) v0.5: gates from the saved FlowJo workspace
+        int nL = 0, nC = 0, nB = 0;
+        for (float[] r : tube1) {
+            boolean l = TestData.inLymph(r[2], r[3]), c4 = l && r[5] >= 300 && r[6] < 2000;
+            if (l) nL++;
+            if (c4) nC++;
+            if (c4 && Math.hypot(r[2] - 70000, r[3] - 30000) <= TestData.BLOB_R) nB++;
+        }
+        TestData.writeWsp(new File(tubes, "Experiment.wsp"), parent1, tube1.length, nL, nC, nB);
+        Viewer.launch(parent1);
+        final Viewer v5 = waitForViewer(null, 15000);
+        check(v5 != null, "Workspace: parent opens");
+        if (v5 != null) {
+            for (int i = 0; i < 100 && onEdt(() -> v5.wsSample) == null; i++) Thread.sleep(100);
+            int idx = onEdt(() -> {
+                for (int i = 0; i < v5.bgItems.size(); i++)
+                    if (v5.bgItems.get(i) instanceof Workspace.Pop && ((Workspace.Pop) v5.bgItems.get(i)).name.equals("CD4+")) return i;
+                return -1;
+            });
+            check(idx > 0, "Workspace: FlowJo gates listed under Background automatically");
+            onEdt(() -> {
+                v5.setBounds(0, 0, 1200, 860);
+                v5.split.setDividerLocation(880);
+                v5.dots.setValue(7);
+                v5.x.setSelectedIndex(v5.d.fcs.parameter("FSC-A"));
+                v5.y.setSelectedIndex(v5.d.fcs.parameter("SSC-A"));
+                v5.backgroundBox.setSelectedIndex(idx);
+                v5.fit();
+                return null;
+            });
+            String ax = onEdt(() -> v5.d.fcs.names[v5.x.getSelectedIndex()] + " vs " + v5.d.fcs.names[v5.y.getSelectedIndex()]);
+            check(ax.equals("BV650-A vs FITC-A"), "Workspace: choosing CD4+ switches to its gate axes (" + ax + ")");
+            Population ap = onEdt(() -> v5.activePopulation());
+            check(ap != null && ap.count == nC, "Workspace: CD4+ membership matches FlowJo's count (" + (ap == null ? -1 : ap.count) + "/" + nC + ")");
+            robot.mouseMove(5, 5);
+            shot(robot, v5, new File(docs, "viewer-workspace-gates.png"));
+            onEdt(() -> {
+                v5.backgroundBox.showPopup();
+                return null;
+            });
+            shot(robot, v5, new File(docs, "background-list.png"));
+            onEdt(() -> {
+                v5.backgroundBox.hidePopup();
+                v5.dispose();
+                return null;
+            });
+        }
+
         Settings.clearSprFolders();
         System.out.println();
         System.out.println(passed + " passed, " + failed + " failed (GUI)");

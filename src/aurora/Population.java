@@ -18,6 +18,8 @@ final class Population {
     final int count;
     /** X and Y parameter names of the gate that defines the population, if known. */
     String[] gateAxes;
+    /** FlowJo's own event count for a population read from a workspace (-1 if not from a workspace). */
+    int flowJoCount = -1;
 
     Population(String name, File source, boolean[] member, int count) {
         this.name = name;

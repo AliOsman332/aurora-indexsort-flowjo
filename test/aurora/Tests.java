@@ -307,6 +307,64 @@ public final class Tests {
         check(!FlowJoQuery.parse(FlowJoQuery.xmlOf(fake)).gated, "FlowJo query: ungated sample -> whole-sample viewer");
         check(!FlowJoQuery.parse("not xml").gated, "FlowJo query: unreadable query -> whole-sample viewer");
 
+        // --- v0.5: gates read from a FlowJo workspace --------------------------------------------
+        int nL = 0, nC = 0, nB = 0;
+        boolean[] expL = new boolean[tube1.length], expC = new boolean[tube1.length], expB = new boolean[tube1.length];
+        for (int i = 0; i < tube1.length; i++) {
+            float[] r = tube1[i];
+            expL[i] = TestData.inLymph(r[2], r[3]);
+            expC[i] = expL[i] && r[5] >= 300 && r[6] < 2000;
+            expB[i] = expC[i] && Math.hypot(r[2] - 70000, r[3] - 30000) <= TestData.BLOB_R;
+            if (expL[i]) nL++;
+            if (expC[i]) nC++;
+            if (expB[i]) nB++;
+        }
+        File wspFile = new File(tubes, "Experiment.wsp");
+        TestData.writeWsp(wspFile, parent1, tube1.length, nL, nC, nB);
+        Workspace ws = Workspace.read(wspFile);
+        Workspace.Sample smp = ws.sampleFor(parent1);
+        check(smp != null && smp.all().size() == 4, "Workspace: sample found, 4 populations listed");
+        check(Workspace.findFor(parent1).contains(wspFile.getAbsoluteFile()) || Workspace.findFor(parent1).contains(wspFile), "Workspace: found automatically next to the FCS");
+        check(Workspace.findFor(parent2).isEmpty(), "Workspace: not offered for a file it doesn't contain");
+        Workspace.Pop wpL = smp.all().get(0), wpC = smp.all().get(1), wpB = smp.all().get(2), wpN = smp.all().get(3);
+        Population pl = Workspace.population(fp1, smp, wpL, wspFile), pc = Workspace.population(fp1, smp, wpC, wspFile),
+                pb = Workspace.population(fp1, smp, wpB, wspFile);
+        check(Arrays.equals(pl.member, expL) && pl.count == pl.flowJoCount, "Workspace gate: polygon (Lymphocytes) = exact (" + pl.count + ")");
+        check(Arrays.equals(pc.member, expC) && pc.count == pc.flowJoCount, "Workspace gate: rectangle on biex axes, nested (CD4+) = exact (" + pc.count + ")");
+        check(Arrays.equals(pb.member, expB) && pb.count == pb.flowJoCount, "Workspace gate: ellipse (Blob) = exact (" + pb.count + ")");
+        check(pc.gateAxes != null && pc.gateAxes[0].equals("BV650-A") && pc.gateAxes[1].equals("FITC-A"), "Workspace gate: CD4+ axes are BV650-A vs FITC-A ('Comp-' removed)");
+        check(!wpN.usable(), "Workspace: Boolean gate listed as not applicable");
+        File moved = dir(root, "Moved");
+        File movedFcs = new File(moved, "Tube1.fcs");
+        Files.copy(parent1.toPath(), movedFcs.toPath());
+        check(ws.sampleFor(movedFcs) != null, "Workspace: sample matched by file name after the FCS moved");
+        // FlowJo route: exported CD4+ population is matched to the workspace gate → its axes
+        List<Integer> cd4 = new ArrayList<Integer>();
+        for (int i = 0; i < expC.length; i++) if (expC[i]) cd4.add(i);
+        int[] ci = new int[cd4.size()];
+        for (int i = 0; i < ci.length; i++) ci[i] = cd4.get(i);
+        File cd4File = new File(tubes, "export_CD4.fcs");
+        TestData.writeRows(cd4File, TestData.rows(tube1, ci), '|', true);
+        Population exported = Population.fromFile(fp1, cd4File, "CD4+");
+        Workspace.Pop matched = Viewer.matchPopulation(smp, exported);
+        check(matched == wpC && matched.axes()[0].equals("BV650-A"), "Gate axes: population from FlowJo matched to CD4+ gate in the workspace");
+        // query with the target nested under its ancestor gates
+        String nested = "<Population name=\"Lymphocytes\"><Gate><gating:PolygonGate>" + "<gating:dimension><data-type:fcs-dimension data-type:name=\"FSC-A\"/></gating:dimension>"
+                + "<gating:dimension><data-type:fcs-dimension data-type:name=\"SSC-A\"/></gating:dimension></gating:PolygonGate></Gate>"
+                + "<Subpopulations><Population name=\"CD4+\"><Gate><gating:RectangleGate>"
+                + "<gating:dimension><data-type:fcs-dimension data-type:name=\"BV650-A\"/></gating:dimension>"
+                + "<gating:dimension><data-type:fcs-dimension data-type:name=\"FITC-A\"/></gating:dimension></gating:RectangleGate></Gate></Population></Subpopulations></Population>";
+        FlowJoQuery nq = FlowJoQuery.parse(nested);
+        check("CD4+".equals(nq.population) && nq.axes != null && nq.axes[0].equals("BV650-A"), "FlowJo query: target gate's axes, not the parent's FSC/SSC");
+        String flat = "<Query><Population name=\"CD4+\" depth=\"2\"><Gate><gating:RectangleGate>"
+                + "<gating:dimension><data-type:fcs-dimension data-type:name=\"BV650-A\"/></gating:dimension>"
+                + "<gating:dimension><data-type:fcs-dimension data-type:name=\"FITC-A\"/></gating:dimension></gating:RectangleGate></Gate></Population>"
+                + "<Population name=\"Lymphocytes\"><Gate><gating:PolygonGate>"
+                + "<gating:dimension><data-type:fcs-dimension data-type:name=\"FSC-A\"/></gating:dimension>"
+                + "<gating:dimension><data-type:fcs-dimension data-type:name=\"SSC-A\"/></gating:dimension></gating:PolygonGate></Gate></Population></Query>";
+        FlowJoQuery fq = FlowJoQuery.parse(flat);
+        check(fq.gated, "FlowJo query: flat ancestor list still recognised as gated (axes then come from the workspace match)");
+
         // --- performance: 1,000,000 events x 8 parameters
         File big = new File(root, "Big.fcs");
         long[] sBig = TestData.writeFcs(big, 96, 999_904, 8, '|', true);

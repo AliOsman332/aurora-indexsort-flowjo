@@ -87,14 +87,28 @@ Your axis choices, transforms, dot size and other display options are remembered
 
 ### Gated populations
 
-Your gates live in FlowJo, so the viewer takes the population's events from FlowJo and matches
-them to the open file by `SEQUENCE`. Two ways:
+Three ways to get your FlowJo gates into the viewer:
 
+0. **From the saved FlowJo workspace (easiest):** when a parent file opens, the viewer looks for a
+   saved `.wsp` that contains it: in the file's folder, one folder up (2 levels), and in folders
+   you picked before. Every gate of that sample is listed under **Background** as
+   `FlowJo: Lymphocytes`, `FlowJo:    CD4+`, … Pick one: the grey events become that population
+   and the X/Y axes switch to the axes that gate was drawn on. If the workspace is somewhere else,
+   use **Background → Read gates from a FlowJo workspace…** (remembered). **Save the workspace in
+   FlowJo first**: unsaved gates aren't in the file.
+   - Polygon, rectangle (including quadrants), and ellipse gates are applied, through all parent
+     gates. Boolean (and/or/not) gates are listed but can't be applied.
+   - Gates on linear axes (FSC/SSC) are exact. Gates on biexponential axes use an approximation of
+     FlowJo's biex, so cells exactly on a curved edge can differ. If the count differs from FlowJo's,
+     the entry shows both, e.g. `(7031; FlowJo 7039 events)`.
 1. **From FlowJo (automatic):** select the gated population (e.g. *Lymphocytes / CD4+*) and run the
    plugin. If FlowJo tells the plugin the population is gated, you're asked *Show the sorted cells
    over the gated population?* Answer yes: FlowJo exports the population's events to the plugin, the
    viewer opens on the parent file with that population as the background, and the X/Y axes default
-   to the gate's axes. You can still change the axes. FlowJo adds an "Aurora IndexSort Viewer" node
+   to the gate's axes. The membership is FlowJo's own (exact). The axes come from the matching gate in
+   the saved workspace (matched by name and event count); without a workspace, from what FlowJo
+   passes to the plugin. (A copy of that is saved as `aurora-indexsort-last-query.xml` in the system
+   temp folder, to help fix any layout the plugin doesn't expect.) You can still change the axes. FlowJo adds an "Aurora IndexSort Viewer" node
    under the population, which you can delete. *This route uses parts of the FlowJo plugin interface
    that could not be tested outside FlowJo; if it doesn't appear, use route 2.*
 2. **From an exported FCS (always works):** in FlowJo, export the population as FCS with the
@@ -103,7 +117,7 @@ them to the open file by `SEQUENCE`. Two ways:
 
 A population exported from another tube is refused (its values don't match the open file).
 
-![Gated population as background](docs/viewer-gated-population.png)
+![Background list with FlowJo gates](docs/background-list.png)
 
 ### Exports (File menu, never overwrite an existing file)
 
@@ -113,6 +127,13 @@ A population exported from another tube is refused (its values don't match the o
 - **Export well table (CSV)…** – one row per sorted event in sort order: well, row, column, SPR
   position, FCS event, SEQUENCE and every raw parameter value.
 - **Save plot as PNG…** – the current plot at 2× resolution.
+
+## What's new in 0.5.0
+
+- **Gates read from the saved FlowJo workspace** (.wsp): found automatically, listed under
+  Background, applied to the parent file, with FlowJo's count shown when it differs.
+- **Gate axes fixed**: choosing a gate (or running the plugin from a gated population) uses that
+  gate's own X/Y axes. 0.4 could pick the first ancestor gate (often FSC/SSC) instead.
 
 ## What's new in 0.4.0
 
@@ -146,8 +167,8 @@ Needs a JDK 9 or newer (output is Java 8 bytecode, which FlowJo v10 accepts).
 
 ```sh
 ./build.sh          # -> dist/AuroraIndexSortViewer.jar
-./test.sh           # build + 52 headless tests on synthetic Aurora-like data
-xvfb-run ./test.sh gui   # also drive the real window with java.awt.Robot (18 checks, writes docs/*.png)
+./test.sh           # build + 64 headless tests on synthetic Aurora-like data
+xvfb-run ./test.sh gui   # also drive the real window with java.awt.Robot (22 checks, writes docs/*.png)
 ```
 
 `build.sh` compiles against small **compile-only stubs** of the FlowJo plugin API in `stubs/`
@@ -169,6 +190,8 @@ FLOWJO_JAR=/path/to/FlowJo/plugin-library.jar ./build.sh
 | `src/aurora/SortData.java` | FCS ↔ SPR join by SEQUENCE |
 | `src/aurora/Axis.java` | Transforms (linear/log/logicle/arcsinh), ticks, zoom |
 | `src/aurora/Viewer.java` | Window, plot and plate |
+| `src/aurora/Workspace.java` | Reads gates and transforms from a FlowJo .wsp and applies them |
+| `src/aurora/TubeCheck.java` / `Population.java` / `FlowJoQuery.java` | Same-tube check, gated populations, FlowJo population query |
 | `src/aurora/Exports.java` | FCS + wells and CSV exports |
 | `src/aurora/Settings.java` | Remembered folders and display options |
 | `test/` | Synthetic data generator, headless tests, GUI test, and the 0.2 JAR for regression checks |
@@ -186,12 +209,15 @@ FLOWJO_JAR=/path/to/FlowJo/plugin-library.jar ./build.sh
 
 ## Testing status
 
-- Automated: 52 headless tests (FCS/SPR parsing, SPR search incl. sibling, remembered, renamed and
+- Automated: 64 headless tests (FCS/SPR parsing, SPR search incl. sibling, remembered, renamed and
   ambiguous cases, same-tube check on two synthetic tubes, gated populations, FlowJo query parsing,
+  workspace gates (polygon, nested rectangle on biex axes, ellipse) checked against independent counts,
   exports byte-for-byte, transforms, 1M-event performance) and a regression check that the current
-  version gives the identical event → position mapping and values as the 0.2 JAR. 18 GUI checks drive
+  version gives the identical event → position mapping and values as the 0.2 JAR. 22 GUI checks drive
   the real window under Xvfb (hover, plate click, arrow keys, zoom, pan, locate dialog, remembered
-  folder, gated population with gate axes, wrong-tube refusal, PNG).
+  folder, gated population with gate axes, wrong-tube refusal, workspace gates and their axes, PNG).
+- The workspace reader was built from FlowJo 10's documented Gating-ML layout and tested on a
+  synthetic workspace; it hasn't seen one of your real `.wsp` files yet.
 - All tests use synthetic files that mimic the real layout; real Aurora files were not available.
   The same-tube check assumes the index-sort FCS events have the same scatter values as the same
   `SEQUENCE` events in the parent file (they are the same acquisition).
