@@ -13,7 +13,7 @@ into a plate `Position`. It does not guess from event order.
 
 ## Download and install
 
-1. Download `AuroraIndexSortViewer.jar` from the [latest release](../../releases/latest).
+1. Download [`release/AuroraIndexSortViewer.jar`](release/AuroraIndexSortViewer.jar) (click it, then the download button).
 2. Quit FlowJo. Remove any older `AuroraIndexSortViewer.jar` from your plugins folder (don't keep two versions).
 3. Copy the new JAR into your FlowJo plugins folder.
 4. If FlowJo doesn't scan that folder yet: **FlowJo → Preferences → Diagnostics → Scan for plugins**, and choose the folder.
