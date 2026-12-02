@@ -58,18 +58,28 @@ final class SprLocator {
             return complete() && matched == fcsEvents;
         }
 
+        /** Tube check, computed by {@link SprLocator#evaluate} for complete candidates. */
+        TubeCheck.Result check;
+
+        TubeCheck.Status status() {
+            return check == null ? TubeCheck.Status.UNVERIFIED : check.status;
+        }
+
         boolean automatic() {
-            return (nameMatches && complete()) || exact();
+            return status() == TubeCheck.Status.VERIFIED;
         }
 
         int score() {
-            return (exact() ? 4 : 0) + (complete() ? 2 : 0) + (nameMatches ? 1 : 0);
+            return (automatic() ? 8 : 0) + (exact() ? 4 : 0) + (complete() ? 2 : 0) + (nameMatches ? 1 : 0)
+                    - (status() == TubeCheck.Status.MISMATCH ? 16 : 0);
         }
 
         String describe() {
             return spr.file.getName() + "  —  written for " + spr.fcsName + "  —  "
                     + matched + "/" + spr.size() + " SPR events found in this FCS"
                     + (nameMatches ? "" : "  (different file name)")
+                    + (check == null ? "" : check.status == TubeCheck.Status.VERIFIED ? "  —  ✓ same tube"
+                    : check.status == TubeCheck.Status.MISMATCH ? "  —  ✗ DIFFERENT TUBE" : "  —  not verified")
                     + "  —  " + spr.file.getParent();
         }
 
@@ -169,6 +179,10 @@ final class SprLocator {
             Candidate c = new Candidate(spr, fcs);
             if (c.matched > 0) candidates.add(c);
         }
+        // Verify complete candidates (at most 20): reads the SPR's own sort FCS for parent files.
+        int checked = 0;
+        for (Candidate c : candidates)
+            if (c.complete() && checked++ < 20) c.check = TubeCheck.check(fcs, c.spr);
         Collections.sort(candidates, new Comparator<Candidate>() {
             public int compare(Candidate a, Candidate b) {
                 if (a.score() != b.score()) return b.score() - a.score();
@@ -178,9 +192,9 @@ final class SprLocator {
         Candidate chosen = null;
         if (!candidates.isEmpty() && candidates.get(0).automatic()) {
             Candidate best = candidates.get(0);
-            boolean tie = candidates.size() > 1 && candidates.get(1).score() == best.score()
-                    && candidates.get(1).matched == best.matched
-                    && !sameContent(candidates.get(1).spr, best.spr);
+            boolean tie = false;
+            for (int i = 1; i < candidates.size(); i++)
+                if (candidates.get(i).automatic() && !sameContent(candidates.get(i).spr, best.spr)) tie = true;
             if (!tie) chosen = best;
         }
         return new Result(chosen, candidates, searched, seen);

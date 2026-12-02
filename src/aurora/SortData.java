@@ -19,6 +19,10 @@ public final class SortData {
     final int[] indexed;
     /** SPR entries with no event in the FCS. */
     final int sprMissing;
+    /** Result of the same-tube check (null when not run, e.g. in tests). */
+    TubeCheck.Result check;
+    /** Gated populations loaded for display as background. */
+    final java.util.List<Population> populations = new java.util.ArrayList<Population>();
 
     private SortData(FcsFile fcs, SprFile spr, int[] positions, int[] sortOrder, long[] sequence, int[] indexed, int missing) {
         this.fcs = fcs;

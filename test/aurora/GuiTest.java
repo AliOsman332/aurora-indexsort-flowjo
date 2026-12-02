@@ -243,7 +243,7 @@ public final class GuiTest {
             JDialog jd = (JDialog) win;
             System.out.println("DIALOG " + jd.getTitle() + ": " + text(jd.getContentPane()));
         }
-        check(v3 != null && v3.showAll.isVisible(), "Mixed: viewer opens with 'Unsorted events' toggle");
+        check(v3 != null && v3.backgroundBox.isVisible(), "Mixed: viewer opens with the Background selector");
         if (v3 != null) {
             onEdt(() -> {
                 v3.setBounds(0, 0, 1200, 820);
@@ -254,7 +254,6 @@ public final class GuiTest {
                 return null;
             });
             robot.mouseMove(5, 5);
-            shot(robot, v3, new File(docs, "viewer-unsorted-grey.png"));
             File png = new File(root, "plot.png");
             onEdt(() -> {
                 Viewer.writePng(v3.plot, png, 2);
@@ -266,6 +265,86 @@ public final class GuiTest {
                 return null;
             });
         }
+        // 8) v0.4: parent files of two tubes, gated population, wrong-tube refusal
+        File tubes = new File(root, "Tubes");
+        tubes.mkdirs();
+        float[][] tube1 = TestData.tube(30000, 11), tube2 = TestData.tube(30000, 12);
+        File parent1 = new File(tubes, "Tube1.fcs"), parent2 = new File(tubes, "Tube2.fcs");
+        TestData.writeRows(parent1, tube1, '|', true);
+        TestData.writeRows(parent2, tube2, '|', true);
+        int[] w1 = new int[40];
+        for (int i = 0; i < 40; i++) w1[i] = 400 + i * 700;
+        float[][] sort1 = TestData.rows(tube1, w1);
+        TestData.writeRows(new File(tubes, "Tube1_Plate.fcs"), sort1, '|', true);
+        File spr1 = new File(tubes, "Tube1_Plate.SPR");
+        TestData.writeSpr(spr1, "C:\\Exp\\Tube1_Plate.fcs", TestData.seqs(sort1), Arrays.copyOf(inner, 40));
+        java.util.List<Integer> gate = new java.util.ArrayList<Integer>();
+        for (int i = 0; i < tube1.length; i++) if (tube1[i][5] > 300 && tube1[i][6] < 2000) gate.add(i);
+        for (int ww : w1) if (!gate.contains(ww) && ww % 3 == 0) gate.add(ww);
+        java.util.Collections.sort(gate);
+        int[] gi = new int[gate.size()];
+        for (int i = 0; i < gi.length; i++) gi[i] = gate.get(i);
+        File popFile = new File(tubes, "Tube1_CD4pos.fcs");
+        TestData.writeRows(popFile, TestData.rows(tube1, gi), '|', true);
+        Loader.pendingPopulation = new Population.Pending(parent1, popFile, "CD4+", new String[]{"BV650-A", "FITC-A"});
+        Viewer.launch(parent1);
+        final Viewer v4 = waitForViewer(null, 15000);
+        check(v4 != null && v4.d.spr.file.getName().equals("Tube1_Plate.SPR") && v4.d.check.status == TubeCheck.Status.VERIFIED,
+                "Parent: tube 1 parent opens with tube 1 SPR, verified");
+        if (v4 != null) {
+            check(v4.activePopulation() != null && v4.d.fcs.names[v4.x.getSelectedIndex()].equals("BV650-A")
+                    && v4.d.fcs.names[v4.y.getSelectedIndex()].equals("FITC-A"), "Population: opens on the gate, with the gate's axes");
+            onEdt(() -> {
+                v4.setBounds(0, 0, 1200, 860);
+                v4.split.setDividerLocation(880);
+                v4.dots.setValue(7);
+                v4.fit();
+                return null;
+            });
+            robot.mouseMove(5, 5);
+            shot(robot, v4, new File(docs, "viewer-gated-population.png"));
+            onEdt(() -> {
+                v4.onlyInPop.doClick();
+                return null;
+            });
+            int shown = onEdt(() -> {
+                int n = 0;
+                for (int j = 0; j < v4.plot.px.length; j++) if (v4.plot.px[j] != Integer.MIN_VALUE) n++;
+                return n;
+            });
+            int inside = onEdt(() -> {
+                int n = 0;
+                for (int e : v4.d.indexed) if (v4.inGate(e)) n++;
+                return n;
+            });
+            check(shown <= inside && inside < 40, "Population: 'Sorted cells in gate only' hides the others (" + shown + " shown, " + inside + " in gate)");
+            onEdt(() -> {
+                v4.dispose();
+                return null;
+            });
+        }
+        // wrong tube chosen by hand → refused
+        final FcsFile fp2 = FcsFile.read(parent2);
+        final SprLocator.Candidate wrong = new SprLocator.Candidate(SprFile.read(spr1), fp2);
+        final java.util.concurrent.atomic.AtomicReference<TubeCheck.Result> res = new java.util.concurrent.atomic.AtomicReference<TubeCheck.Result>();
+        final java.util.concurrent.atomic.AtomicBoolean finished = new java.util.concurrent.atomic.AtomicBoolean();
+        SwingUtilities.invokeLater(() -> {
+            res.set(Loader.accept(null, fp2, wrong));
+            finished.set(true);
+        });
+        JDialog wd = waitForDialog(10000);
+        check(wd != null && wd.getTitle().equals("Wrong tube"), "Manual: tube 1 SPR on tube 2 parent shows 'Wrong tube'");
+        if (wd != null) {
+            shot(robot, wd, new File(docs, "wrong-tube-dialog.png"));
+            final JDialog fw = wd;
+            onEdt(() -> {
+                find(fw.getContentPane(), "OK").doClick();
+                return null;
+            });
+        }
+        for (int i = 0; i < 50 && !finished.get(); i++) Thread.sleep(100);
+        check(finished.get() && res.get() == null, "Manual: the wrong SPR is not used");
+
         Settings.clearSprFolders();
         System.out.println();
         System.out.println(passed + " passed, " + failed + " failed (GUI)");

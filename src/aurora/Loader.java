@@ -55,7 +55,7 @@ final class Loader {
                     Object[] o = get();
                     FcsFile f = (FcsFile) o[0];
                     SprLocator.Result r = (SprLocator.Result) o[1];
-                    if (r.chosen != null) show(f, r.chosen.spr, parent, replace);
+                    if (r.chosen != null) show(f, r.chosen.spr, r.chosen.check, parent, replace);
                     else resolve(f, r, parent, replace, null);
                 } catch (Exception e) {
                     error(parent, "Cannot open " + file.getName(), e);
@@ -84,9 +84,24 @@ final class Loader {
         }.execute();
     }
 
-    static void show(FcsFile f, SprFile spr, Component parent, Viewer replace) {
+    /** Optional population to apply when the viewer opens (set by the FlowJo gated-population route). */
+    static Population.Pending pendingPopulation;
+
+    static void show(FcsFile f, SprFile spr, TubeCheck.Result check, Component parent, Viewer replace) {
         try {
             SortData d = SortData.join(f, spr);
+            d.check = check;
+            Population.Pending pop = pendingPopulation;
+            pendingPopulation = null;
+            if (pop != null && pop.fresh() && pop.parent.getAbsoluteFile().equals(f.file.getAbsoluteFile())) {
+                try {
+                    Population p = Population.fromFile(f, pop.file, pop.name);
+                    p.gateAxes = pop.gateAxes;
+                    d.populations.add(p);
+                } catch (Exception e) {
+                    error(parent, "Cannot show population " + pop.name, e);
+                }
+            } else if (replace != null && replace.d.fcs == f) d.populations.addAll(replace.d.populations);
             Viewer v = new Viewer(d);
             if (replace != null) {
                 Rectangle b = replace.getBounds();
@@ -138,9 +153,10 @@ final class Loader {
         String picked = options.get(choice);
         if (picked.equals("Use selected")) {
             SprLocator.Candidate c = list.getSelectedValue();
-            if (c != null && confirm(parent, c)) {
+            TubeCheck.Result ok = c == null ? null : accept(parent, f, c);
+            if (ok != null) {
                 Settings.rememberSprFolder(c.spr.file.getAbsoluteFile().getParentFile());
-                show(f, c.spr, parent, replace);
+                show(f, c.spr, ok, parent, replace);
             } else resolve(f, r, parent, replace, headline);
         } else if (picked.equals("Choose SPR file…")) {
             File start = Settings.folder("lastSprDir");
@@ -159,10 +175,13 @@ final class Loader {
                             + esc(c.spr.fcsName) + " and none of its " + c.spr.size() + " events are in " + esc(f.file.getName())
                             + ".<br>Choose a different SPR.</body></html>", "Wrong SPR", JOptionPane.WARNING_MESSAGE);
                     resolve(f, r, parent, replace, headline);
-                } else if (confirm(parent, c)) {
-                    Settings.rememberSprFolder(dir);
-                    show(f, c.spr, parent, replace);
-                } else resolve(f, r, parent, replace, headline);
+                } else {
+                    TubeCheck.Result ok = accept(parent, f, c);
+                    if (ok != null) {
+                        Settings.rememberSprFolder(dir);
+                        show(f, c.spr, ok, parent, replace);
+                    } else resolve(f, r, parent, replace, headline);
+                }
             } catch (Exception e) {
                 error(parent, "Cannot read " + s.getName(), e);
                 resolve(f, r, parent, replace, headline);
@@ -189,7 +208,7 @@ final class Loader {
                     busy(parent, false);
                     try {
                         SprLocator.Result found = get();
-                        if (found.chosen != null) show(f, found.chosen.spr, parent, replace);
+                        if (found.chosen != null) show(f, found.chosen.spr, found.chosen.check, parent, replace);
                         else resolve(f, found, parent, replace, found.candidates.isEmpty()
                                 ? "<b>No SPR for " + esc(f.file.getName()) + " in " + esc(dir.getName()) + ".</b>" : null);
                     } catch (InterruptedException | ExecutionException e) {
@@ -200,14 +219,52 @@ final class Loader {
         }
     }
 
-    /** Ask before using an SPR that is not a clean match. */
-    static boolean confirm(Component parent, SprLocator.Candidate c) {
-        if (c.nameMatches && c.complete()) return true;
-        String why = (c.nameMatches ? "" : "It was written for <b>" + esc(c.spr.fcsName) + "</b>, not this file.<br>")
-                + c.matched + " of its " + c.spr.size() + " sorted events are in this FCS"
-                + (c.complete() ? " (all of them)." : ". Missing events will not appear.");
-        return JOptionPane.showConfirmDialog(parent, "<html><body style='width:420px'>Use " + esc(c.spr.file.getName()) + "?<br><br>"
-                + why + "</body></html>", "Check SPR", JOptionPane.OK_CANCEL_OPTION, JOptionPane.WARNING_MESSAGE) == JOptionPane.OK_OPTION;
+    /**
+     * Gate for a manually chosen SPR: refuses an SPR from a different tube, asks for the sort FCS when
+     * the tube can't be verified, and confirms when some SPR events are missing. Returns the check
+     * result to use, or null if the SPR should not be used.
+     */
+    static TubeCheck.Result accept(Component parent, FcsFile f, SprLocator.Candidate c) {
+        busy(parent, true);
+        try {
+            if (c.check == null) c.check = TubeCheck.check(f, c.spr);
+        } finally {
+            busy(parent, false);
+        }
+        while (true) {
+            TubeCheck.Result t = c.check;
+            if (t.status == TubeCheck.Status.MISMATCH) {
+                JOptionPane.showMessageDialog(parent, "<html><body style='width:440px'><b>" + esc(c.spr.file.getName())
+                        + " does not belong to " + esc(f.file.getName()) + ".</b><br><br>" + esc(t.message)
+                        + "<br><br>SEQUENCE numbers are event counters, so a large file contains the numbers of every sort;"
+                        + " only the measured values tell tubes apart.</body></html>", "Wrong tube", JOptionPane.ERROR_MESSAGE);
+                return null;
+            }
+            if (t.status == TubeCheck.Status.UNVERIFIED) {
+                String[] opts = {"Locate sort FCS…", "Use anyway (not verified)", "Cancel"};
+                int k = JOptionPane.showOptionDialog(parent, "<html><body style='width:440px'><b>Can't confirm that "
+                                + esc(c.spr.file.getName()) + " belongs to " + esc(f.file.getName()) + ".</b><br><br>" + esc(t.message)
+                                + "<br><br>Locate <b>" + esc(c.spr.fcsName) + "</b> (the index-sort FCS written with this SPR) so its"
+                                + " events can be compared with this file. Using an SPR from another tube puts wells on the wrong cells.</body></html>",
+                        "Verify tube", JOptionPane.DEFAULT_OPTION, JOptionPane.WARNING_MESSAGE, null, opts, opts[0]);
+                if (k == 1) return t;
+                if (k != 0) return null;
+                File start = c.spr.file.getAbsoluteFile().getParentFile();
+                File sf = chooseFile(parent, "Locate " + c.spr.fcsName + " (the index-sort FCS for " + c.spr.file.getName() + ")", "fcs", start);
+                if (sf == null) continue;
+                busy(parent, true);
+                try {
+                    c.check = TubeCheck.check(f, c.spr, sf);
+                } finally {
+                    busy(parent, false);
+                }
+                continue;
+            }
+            if (c.complete()) return t;
+            String why = c.matched + " of the SPR's " + c.spr.size() + " sorted events are in this FCS. Missing events will not appear.";
+            return JOptionPane.showConfirmDialog(parent, "<html><body style='width:420px'>Use " + esc(c.spr.file.getName()) + "?<br><br>"
+                    + why + "</body></html>", "Check SPR", JOptionPane.OK_CANCEL_OPTION, JOptionPane.WARNING_MESSAGE) == JOptionPane.OK_OPTION ? t : null;
+        }
     }
 
     static File chooseFile(Component parent, String title, final String ext, File dir) {

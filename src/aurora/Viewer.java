@@ -56,7 +56,7 @@ import javax.swing.SwingUtilities;
 
 /** The viewer window: scatter plot of the sort FCS linked to a 96-well plate map. */
 public final class Viewer extends JFrame {
-    static final String VERSION = "0.3.0";
+    static final String VERSION = "0.4.0";
 
     static final Color DOT = new Color(27, 41, 76, 215);
     static final Color BACKGROUND_DOT = new Color(150, 156, 165);
@@ -72,7 +72,10 @@ public final class Viewer extends JFrame {
     final JPanel right;
     final Axis[] axesX, axesY;
     final JToggleButton showPlate = new JToggleButton("Plate", true), labels = new JToggleButton("Well labels"),
-            square = new JToggleButton("Square", true), showAll = new JToggleButton("Unsorted events", true);
+            square = new JToggleButton("Square", true), onlyInPop = new JToggleButton("Sorted cells in gate only");
+    /** Background: 0 = all events, 1 = none, 2.. = populations, last = "Load population…". */
+    final JComboBox<String> backgroundBox = new JComboBox<String>();
+    final JLabel backgroundLabel = new JLabel("Background");
     final JSpinner dots = new JSpinner(new SpinnerNumberModel(5, 2, 16, 1));
     /** Selected / hovered FCS event (-1 for none); hovered plate well (-1 for none). */
     int selected = -1, hover = -1, hoverWell = -1, divider = 800;
@@ -110,7 +113,10 @@ public final class Viewer extends JFrame {
         dots.setValue(Math.max(2, Math.min(16, Settings.getInt("dotSize", 5))));
         labels.setSelected(Settings.getBool("labels", false));
         square.setSelected(Settings.getBool("square", true));
-        showAll.setVisible(d.indexed.length < d.eventCount());
+        boolean hasBackground = d.indexed.length < d.eventCount();
+        backgroundBox.setVisible(hasBackground);
+        backgroundLabel.setVisible(hasBackground);
+        onlyInPop.setVisible(false);
         plot = new Plot();
         plate = new Plate();
 
@@ -165,11 +171,17 @@ public final class Viewer extends JFrame {
         }));
         tools.add(square);
         tools.add(labels);
-        tools.add(tip(showAll, "Show events that were not index-sorted, in grey"));
         tools.add(new JLabel("Dot size"));
         tools.add(dots);
         tools.add(showPlate);
         top.add(tools);
+        if (hasBackground) {
+            JPanel bg = new JPanel(new FlowLayout(FlowLayout.LEFT, 7, 3));
+            bg.add(backgroundLabel);
+            bg.add(tip(backgroundBox, "Grey background events: all events, none, or a gated population exported from FlowJo"));
+            bg.add(tip(onlyInPop, "Hide sorted cells that are outside the selected population (otherwise drawn as open circles)"));
+            top.add(bg);
+        }
         add(top, BorderLayout.NORTH);
 
         right = new JPanel(new BorderLayout(4, 5));
@@ -200,7 +212,9 @@ public final class Viewer extends JFrame {
         files.setBorder(BorderFactory.createEmptyBorder(0, 10, 6, 10));
         files.setForeground(Color.GRAY);
         files.setText(sourceText());
-        files.setToolTipText("<html>FCS: " + Loader.esc(d.fcs.file.getPath()) + "<br>SPR: " + Loader.esc(d.spr.file.getPath()) + "</html>");
+        files.setToolTipText("<html>FCS: " + Loader.esc(d.fcs.file.getPath()) + "<br>SPR: " + Loader.esc(d.spr.file.getPath())
+                + (d.check == null ? "" : "<br>" + Loader.esc(d.check.message)) + "</html>");
+        if (d.check != null && d.check.status != TubeCheck.Status.VERIFIED) files.setForeground(new Color(170, 60, 0));
         south.add(status);
         south.add(files);
         add(south, BorderLayout.SOUTH);
@@ -217,7 +231,14 @@ public final class Viewer extends JFrame {
         base.addActionListener(change);
         labels.addActionListener(change);
         square.addActionListener(change);
-        showAll.addActionListener(change);
+        onlyInPop.addActionListener(change);
+        rebuildBackgroundBox(d.populations.isEmpty() ? 0 : 1 + d.populations.size());
+        backgroundBox.addActionListener(new ActionListener() {
+            public void actionPerformed(ActionEvent e) {
+                backgroundChanged();
+            }
+        });
+        if (!d.populations.isEmpty()) applyGateAxes(d.populations.get(d.populations.size() - 1));
         dots.addChangeListener(new javax.swing.event.ChangeListener() {
             public void stateChanged(javax.swing.event.ChangeEvent e) {
                 saveView();
@@ -245,6 +266,8 @@ public final class Viewer extends JFrame {
         String s = "FCS: " + d.fcs.file.getName() + "   •   SPR: " + d.spr.file.getName() + "   •   "
                 + d.indexed.length + " indexed / " + d.eventCount() + " events";
         if (d.sprMissing > 0) s += "   •   ⚠ " + d.sprMissing + " SPR events not in this FCS";
+        if (d.check != null)
+            s += d.check.status == TubeCheck.Status.VERIFIED ? "   •   ✓ same tube" : "   •   ⚠ TUBE NOT VERIFIED";
         return s;
     }
 
@@ -267,6 +290,11 @@ public final class Viewer extends JFrame {
         file.add(item("Change SPR file…", null, new Runnable() {
             public void run() {
                 Loader.changeSpr(Viewer.this);
+            }
+        }));
+        file.add(item("Load gated population (FlowJo export)…", null, new Runnable() {
+            public void run() {
+                loadPopulation();
             }
         }));
         file.addSeparator();
@@ -449,10 +477,109 @@ public final class Viewer extends JFrame {
     }
 
     void fit() {
-        int[] events = showAll.isSelected() ? null : d.indexed;
+        int[] events = fitEvents();
         ax().fit(events);
         ay().fit(events);
         refresh();
+    }
+
+    // ---------------------------------------------------------------- background / populations
+
+    Population activePopulation() {
+        int k = backgroundBox.getSelectedIndex() - 2;
+        return k >= 0 && k < d.populations.size() ? d.populations.get(k) : null;
+    }
+
+    boolean showBackground() {
+        return d.indexed.length < d.eventCount() && backgroundBox.getSelectedIndex() != 1;
+    }
+
+    /** Sorted cell is inside the active population (true when none is active). */
+    boolean inGate(int event) {
+        Population p = activePopulation();
+        return p == null || p.member[event];
+    }
+
+    boolean sortedShown(int event) {
+        return !onlyInPop.isSelected() || inGate(event);
+    }
+
+    /** Events to fit: background events in view plus shown sorted cells; null = every event. */
+    int[] fitEvents() {
+        Population p = activePopulation();
+        if (showBackground() && p == null) return null;
+        List<Integer> out = new ArrayList<Integer>();
+        if (showBackground()) for (int i = 0; i < p.member.length; i++) if (p.member[i] && !d.isIndexed(i)) out.add(i);
+        for (int e : d.indexed) if (sortedShown(e)) out.add(e);
+        int[] a = new int[out.size()];
+        for (int i = 0; i < a.length; i++) a[i] = out.get(i);
+        return a.length == 0 ? d.indexed : a;
+    }
+
+    void rebuildBackgroundBox(int select) {
+        ActionListener[] ls = backgroundBox.getActionListeners();
+        for (ActionListener l : ls) backgroundBox.removeActionListener(l);
+        backgroundBox.removeAllItems();
+        backgroundBox.addItem("All events");
+        backgroundBox.addItem("None");
+        for (Population p : d.populations) backgroundBox.addItem("Gate: " + p.name + " (" + p.count + " events)");
+        backgroundBox.addItem("Load gated population…");
+        backgroundBox.setSelectedIndex(Math.max(0, Math.min(select, backgroundBox.getItemCount() - 2)));
+        for (ActionListener l : ls) backgroundBox.addActionListener(l);
+        onlyInPop.setVisible(activePopulation() != null);
+    }
+
+    void backgroundChanged() {
+        if (backgroundBox.getSelectedIndex() == backgroundBox.getItemCount() - 1) {
+            loadPopulation();
+            return;
+        }
+        Population p = activePopulation();
+        onlyInPop.setVisible(p != null);
+        if (p != null) applyGateAxes(p);
+        hover = -1;
+        refresh();
+    }
+
+    void applyGateAxes(Population p) {
+        if (p.gateAxes == null || p.gateAxes.length < 1) return;
+        int xi = d.fcs.parameter(p.gateAxes[0]), yi = p.gateAxes.length > 1 ? d.fcs.parameter(p.gateAxes[1]) : -1;
+        if (xi >= 0) x.setSelectedIndex(xi);
+        if (yi >= 0) y.setSelectedIndex(yi);
+    }
+
+    /** File → Load gated population: an FCS exported by FlowJo for one gate, matched by SEQUENCE. */
+    void loadPopulation() {
+        final int previous = d.populations.isEmpty() ? 0 : backgroundBox.getItemCount() - 2;
+        File start = Settings.folder("lastPopulationDir");
+        final File f = Loader.chooseFile(this, "Choose the FCS FlowJo exported for a gated population (include SEQUENCE)", "fcs",
+                start != null ? start : d.fcs.file.getAbsoluteFile().getParentFile());
+        if (f == null) {
+            rebuildBackgroundBox(Math.min(previous, 1 + d.populations.size()));
+            refresh();
+            return;
+        }
+        Settings.folder("lastPopulationDir", f.getAbsoluteFile().getParentFile());
+        Loader.busy(this, true);
+        new javax.swing.SwingWorker<Population, Void>() {
+            protected Population doInBackground() throws Exception {
+                return Population.fromFile(d.fcs, f, null);
+            }
+
+            protected void done() {
+                Loader.busy(Viewer.this, false);
+                try {
+                    Population p = get();
+                    d.populations.add(p);
+                    rebuildBackgroundBox(1 + d.populations.size());
+                    backgroundChanged();
+                } catch (Exception e) {
+                    rebuildBackgroundBox(0);
+                    Loader.error(Viewer.this, "Cannot use " + f.getName(), e);
+                    refresh();
+                }
+            }
+        }.execute();
     }
 
     void zoom(double f) {
@@ -493,7 +620,7 @@ public final class Viewer extends JFrame {
         menu.addSeparator();
         menu.add(item("Fit data", null, new Runnable() {
             public void run() {
-                a.fit(showAll.isSelected() ? null : d.indexed);
+                a.fit(fitEvents());
                 refresh();
             }
         }));
@@ -599,7 +726,8 @@ public final class Viewer extends JFrame {
 
     String info(int i) {
         return "Well " + d.well(i, numbering()) + (d.isIndexed(i) ? " | sort #" + d.sortOrder[i] : " | not index-sorted")
-                + " | event " + (i + 1) + " | SEQUENCE " + d.sequence[i];
+                + " | event " + (i + 1) + " | SEQUENCE " + d.sequence[i]
+                + (activePopulation() == null ? "" : inGate(i) ? " | in gate" : " | OUTSIDE gate");
     }
 
     String value(int event, int parameter) {
@@ -754,10 +882,13 @@ public final class Viewer extends JFrame {
                 g.setColor(Color.DARK_GRAY);
                 g.drawString(z, left + c * step + step / 2 - g.getFontMetrics().stringWidth(z) / 2, top - 5);
             }
-            int[] count = new int[96];
+            int[] count = new int[96], inGateCount = new int[96];
             for (int e : d.indexed) {
                 int k = d.wellIndex(e, numbering());
-                if (k >= 0) count[k]++;
+                if (k >= 0) {
+                    count[k]++;
+                    if (inGate(e)) inGateCount[k]++;
+                }
             }
             int active = hover >= 0 ? hover : selected;
             int activeWell = active >= 0 ? d.wellIndex(active, numbering()) : -1;
@@ -767,7 +898,7 @@ public final class Viewer extends JFrame {
                 for (int c = 0; c < 12; c++) {
                     int k = r * 12 + c, cx = left + c * step + step / 2, cy = top + r * step + step / 2;
                     boolean on = k == activeWell, hovered = k == hoverWell;
-                    g.setColor(on ? new Color(255, 180, 58) : count[k] > 0 ? new Color(110, 188, 166) : new Color(233, 236, 239));
+                    g.setColor(on ? new Color(255, 180, 58) : inGateCount[k] > 0 ? new Color(110, 188, 166) : count[k] > 0 ? new Color(205, 230, 222) : new Color(233, 236, 239));
                     g.fillOval(cx - rad, cy - rad, 2 * rad, 2 * rad);
                     g.setColor(on ? new Color(165, 91, 5) : hovered ? HIGHLIGHT : new Color(155, 163, 170));
                     g.setStroke(new BasicStroke(hovered ? 2.5f : 1f));
@@ -983,12 +1114,13 @@ public final class Viewer extends JFrame {
 
             // events that were not index-sorted: one pass into a raster (fast for large files)
             int background = 0;
-            if (showAll.isSelected() && d.indexed.length < d.eventCount()) {
+            boolean[] mask = activePopulation() == null ? null : activePopulation().member;
+            if (showBackground()) {
                 BufferedImage img = new BufferedImage(area.width, area.height, BufferedImage.TYPE_INT_ARGB);
                 int[] px2 = ((java.awt.image.DataBufferInt) img.getRaster().getDataBuffer()).getData();
                 int argb = BACKGROUND_DOT.getRGB();
                 for (int i = 0; i < tx.length; i++) {
-                    if (d.isIndexed(i)) continue;
+                    if (d.isIndexed(i) || (mask != null && !mask[i])) continue;
                     double fx = (tx[i] - xl0) / xw, fy = (ty[i] - yl0) / yw;
                     if (!(fx >= 0 && fx <= 1 && fy >= 0 && fy <= 1)) continue;
                     background++;
@@ -1010,12 +1142,17 @@ public final class Viewer extends JFrame {
             g.setColor(DOT);
             for (int j = 0; j < n; j++) {
                 int i = d.indexed[j];
+                if (!sortedShown(i)) continue;
                 double xx = (tx[i] - xl0) / xw, yy = (ty[i] - yl0) / yw;
                 if (!(xx >= 0 && xx <= 1 && yy >= 0 && yy <= 1)) continue;
                 visible++;
                 px[j] = l + (int) Math.round(xx * area.width);
                 py[j] = b - (int) Math.round(yy * area.height);
-                g.fillOval(px[j] - sz / 2, py[j] - sz / 2, sz, sz);
+                if (inGate(i)) g.fillOval(px[j] - sz / 2, py[j] - sz / 2, sz, sz);
+                else {
+                    g.setStroke(new BasicStroke(1.5f));
+                    g.drawOval(px[j] - sz / 2, py[j] - sz / 2, sz, sz);
+                }
             }
             if (labels.isSelected()) {
                 g.setColor(LABEL);
@@ -1059,7 +1196,13 @@ public final class Viewer extends JFrame {
             g.setClip(clip);
             g.setColor(Color.DARK_GRAY);
             String count = visible + " / " + n + " indexed events displayed";
-            if (showAll.isSelected() && d.indexed.length < d.eventCount()) count += " • " + background + " other events (grey)";
+            Population pop = activePopulation();
+            if (pop != null) {
+                int in = 0;
+                for (int e : d.indexed) if (pop.member[e]) in++;
+                count += " • " + in + " of " + n + " sorted cells in gate \"" + pop.name + "\"" + (onlyInPop.isSelected() ? "" : " (open circles = outside)");
+            }
+            if (showBackground()) count += " • " + background + (pop != null ? " gated" : " other") + " events (grey)";
             if (js >= 0 && px[js] == Integer.MIN_VALUE) count += " • selected event is outside the view (Fit data)";
             g.drawString(count, l, t - 9);
             g.dispose();

@@ -230,6 +230,83 @@ public final class Tests {
         check(spaced.getAbsoluteFile().equals(AuroraIndexSortPlugin.sampleFile(spaced.getAbsolutePath().replace(" ", "%20")).getAbsoluteFile()), "Plugin: %-encoded path");
         check(AuroraIndexSortPlugin.sampleFile(null) == null, "Plugin: missing URI -> chooser");
 
+        // --- v0.4: same-tube check for parent files (all events) ---------------------------------
+        File tubes = dir(root, "Tubes");
+        float[][] tube1 = TestData.tube(20000, 11), tube2 = TestData.tube(20000, 12);
+        File parent1 = new File(tubes, "Tube1.fcs"), parent2 = new File(tubes, "Tube2.fcs");
+        TestData.writeRows(parent1, tube1, '|', true);
+        TestData.writeRows(parent2, tube2, '|', true);
+        java.util.Random pick = new java.util.Random(3);
+        int[] w1 = new int[30], w2 = new int[30];
+        for (int i = 0; i < 30; i++) {
+            w1[i] = 500 + i * 600 + pick.nextInt(500);
+            w2[i] = 300 + i * 600 + pick.nextInt(500);
+        }
+        float[][] sort1 = TestData.rows(tube1, w1), sort2 = TestData.rows(tube2, w2);
+        TestData.writeRows(new File(tubes, "Tube1_Plate.fcs"), sort1, '|', true);
+        TestData.writeRows(new File(tubes, "Tube2_Plate.fcs"), sort2, '|', true);
+        File spr1 = new File(tubes, "Tube1_Plate.SPR"), spr2 = new File(tubes, "Tube2_Plate.SPR");
+        TestData.writeSpr(spr1, "C:\\Exp\\Tube1_Plate.fcs", TestData.seqs(sort1), Arrays.copyOf(inner, 30));
+        TestData.writeSpr(spr2, "C:\\Exp\\Tube2_Plate.fcs", TestData.seqs(sort2), Arrays.copyOfRange(inner, 30, 60));
+        FcsFile fp1 = FcsFile.read(parent1), fp2 = FcsFile.read(parent2);
+        SprLocator.Candidate wrong = new SprLocator.Candidate(SprFile.read(spr1), fp2);
+        check(wrong.complete(), "Tube check: tube 1 SPR 'matches' every SEQUENCE of tube 2's parent (the v0.3 problem)");
+        check(TubeCheck.check(fp2, SprFile.read(spr1)).status == TubeCheck.Status.MISMATCH, "Tube check: tube 1 SPR on tube 2 parent is refused");
+        check(TubeCheck.check(fp1, SprFile.read(spr1)).status == TubeCheck.Status.VERIFIED, "Tube check: tube 1 SPR on tube 1 parent is verified");
+        check(TubeCheck.check(FcsFile.read(new File(tubes, "Tube1_Plate.fcs")), SprFile.read(spr1)).status == TubeCheck.Status.VERIFIED,
+                "Tube check: SPR on its own sort FCS is verified");
+        SprLocator.Result rt1 = SprLocator.search(fp1, scope(parent1)), rt2 = SprLocator.search(fp2, scope(parent2));
+        check(rt1.chosen != null && rt1.chosen.spr.file.equals(spr1), "Locate: tube 1 parent picks tube 1 SPR automatically");
+        check(rt2.chosen != null && rt2.chosen.spr.file.equals(spr2), "Locate: tube 2 parent picks tube 2 SPR automatically");
+        boolean flagged = false;
+        for (SprLocator.Candidate c : rt2.candidates) if (c.spr.file.equals(spr1)) flagged = c.status() == TubeCheck.Status.MISMATCH;
+        check(flagged, "Locate: tube 1 SPR is listed as DIFFERENT TUBE for tube 2");
+        File iso = dir(root, "Isolated/run");
+        File isoParent = new File(iso, "Tube1.fcs");
+        Files.copy(parent1.toPath(), isoParent.toPath());
+        Files.copy(spr1.toPath(), new File(iso, "Tube1_Plate.SPR").toPath());
+        FcsFile fiso = FcsFile.read(isoParent);
+        check(TubeCheck.check(fiso, SprFile.read(new File(iso, "Tube1_Plate.SPR"))).status == TubeCheck.Status.UNVERIFIED,
+                "Tube check: without the sort FCS the SPR is 'not verified'");
+        check(SprLocator.search(fiso, scope(isoParent)).chosen == null, "Locate: unverified SPR is not used automatically");
+        check(TubeCheck.check(fiso, SprFile.read(new File(iso, "Tube1_Plate.SPR")), new File(tubes, "Tube1_Plate.fcs")).status
+                == TubeCheck.Status.VERIFIED, "Tube check: 'Locate sort FCS…' verifies it");
+
+        // --- v0.4: gated population exported from FlowJo ------------------------------------------
+        List<Integer> lymph = new ArrayList<Integer>();
+        for (int i = 0; i < tube1.length; i++) if (tube1[i][2] > 70000 && tube1[i][3] < 30000) lymph.add(i);
+        int[] li = new int[lymph.size()];
+        for (int i = 0; i < li.length; i++) li[i] = lymph.get(i);
+        File popFile = new File(tubes, "Tube1_Lymphocytes.fcs");
+        TestData.writeRows(popFile, TestData.rows(tube1, li), '/', false);
+        Population pop = Population.fromFile(fp1, popFile, null);
+        boolean members = pop.count == li.length;
+        for (int i : li) members &= pop.member[i];
+        check(members && pop.name.equals("Tube1_Lymphocytes"), "Population: exported gate maps to parent events by SEQUENCE (" + pop.count + " events)");
+        boolean popRefused = false;
+        try {
+            Population.fromFile(fp2, popFile, null);
+        } catch (Exception e) {
+            popRefused = e.getMessage().contains("another tube");
+        }
+        check(popRefused, "Population: a gate exported from tube 1 is refused on tube 2");
+
+        // --- v0.4: FlowJo population query
+        String gml = "<Population name=\"Lymphocytes\"><Gate><gating:PolygonGate gating:id=\"g1\">"
+                + "<gating:dimension><data-type:fcs-dimension data-type:name=\"FSC-A\"/></gating:dimension>"
+                + "<gating:dimension><data-type:fcs-dimension data-type:name=\"SSC-A\"/></gating:dimension>"
+                + "<gating:vertex/></gating:PolygonGate></Gate></Population>";
+        FlowJoQuery q = FlowJoQuery.parse(gml);
+        check(q.gated && "Lymphocytes".equals(q.population) && q.axes != null && q.axes[0].equals("FSC-A") && q.axes[1].equals("SSC-A"),
+                "FlowJo query: gate, population name and X/Y axes read");
+        Object fake = new Object() {
+            public String toString() {
+                return "<Sample uri=\"file:/x.fcs\"/>";
+            }
+        };
+        check(!FlowJoQuery.parse(FlowJoQuery.xmlOf(fake)).gated, "FlowJo query: ungated sample -> whole-sample viewer");
+        check(!FlowJoQuery.parse("not xml").gated, "FlowJo query: unreadable query -> whole-sample viewer");
+
         // --- performance: 1,000,000 events x 8 parameters
         File big = new File(root, "Big.fcs");
         long[] sBig = TestData.writeFcs(big, 96, 999_904, 8, '|', true);

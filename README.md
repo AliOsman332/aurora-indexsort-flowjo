@@ -29,9 +29,27 @@ The viewer looks for the SPR automatically in:
 - the folder one level up and its subfolders (so `Experiment/FCS/` + `Experiment/SPR/` works),
 - every folder you pointed it to before.
 
-An SPR is used automatically when it names this FCS and all its events are in it, or when its
-`SEQUENCE` values match the FCS exactly (so a **renamed FCS still works**). If two different SPRs
-both fit, you're asked.
+An SPR is used automatically when it names this FCS and all its events are in it, when its
+`SEQUENCE` values match the FCS exactly (so a **renamed FCS still works**), or when it passes the
+same-tube check below. If two different SPRs both fit, you're asked.
+
+### Parent files and the same-tube check
+
+You can open the SPR on the **parent FCS** (the file with every acquired event) to see the sorted
+cells among all the others. `SEQUENCE` values are event counters, so a parent file contains the
+`SEQUENCE` numbers of every sort, from any tube. Matching numbers alone can't tell tubes apart, and
+0.3 accepted tube 1's SPR on tube 2's parent.
+
+From 0.4 the viewer finds the index-sort FCS the SPR was written for (the file named inside the SPR,
+searched near the SPR, near the open file, and in remembered folders). It then compares that file's
+events with the open file's events that have the same `SEQUENCE`:
+
+- **Same tube** (≥ 90% of sorted events have identical scatter values): used, shown as "✓ same tube".
+- **Different tube**: refused ("Wrong tube"), and listed as "✗ DIFFERENT TUBE" in the SPR list.
+- **Sort FCS not found**: you're asked to **Locate sort FCS…**, or to use the SPR anyway (then the
+  window shows "⚠ TUBE NOT VERIFIED"). Such an SPR is never picked automatically.
+
+![Wrong tube](docs/wrong-tube-dialog.png)
 
 If nothing fits, a dialog opens:
 
@@ -61,12 +79,31 @@ folders** to reset the list.
 | **T** buttons | Linear, log, logicle (T/M/W/A) or arcsinh per axis; Fit data, Full range, Customize axis |
 | ⇄ | Swap X and Y |
 | Well labels | Label every visible dot with its well |
-| Unsorted events | If the FCS also holds events that weren't index-sorted, show them in grey behind the sorted ones |
+| Background | For a parent file: show all events, none, or a gated population in grey behind the sorted cells |
+| Sorted cells in gate only | With a population selected: hide sorted cells outside the gate (otherwise they're open circles, and their wells are pale on the plate) |
 | SPR numbering | `0 = A1` (default, matched the real files) or `1 = A1`. Confirm against SpectroFlo |
 
 Your axis choices, transforms, dot size and other display options are remembered between sessions.
 
-![Unsorted events in grey](docs/viewer-unsorted-grey.png)
+### Gated populations
+
+Your gates live in FlowJo, so the viewer takes the population's events from FlowJo and matches
+them to the open file by `SEQUENCE`. Two ways:
+
+1. **From FlowJo (automatic):** select the gated population (e.g. *Lymphocytes / CD4+*) and run the
+   plugin. If FlowJo tells the plugin the population is gated, you're asked *Show the sorted cells
+   over the gated population?* Answer yes: FlowJo exports the population's events to the plugin, the
+   viewer opens on the parent file with that population as the background, and the X/Y axes default
+   to the gate's axes. You can still change the axes. FlowJo adds an "Aurora IndexSort Viewer" node
+   under the population, which you can delete. *This route uses parts of the FlowJo plugin interface
+   that could not be tested outside FlowJo; if it doesn't appear, use route 2.*
+2. **From an exported FCS (always works):** in FlowJo, export the population as FCS with the
+   `SEQUENCE` parameter included, then in the viewer choose **Background → Load gated population…**
+   (or **File → Load gated population**). Load as many as you like and switch between them.
+
+A population exported from another tube is refused (its values don't match the open file).
+
+![Gated population as background](docs/viewer-gated-population.png)
 
 ### Exports (File menu, never overwrite an existing file)
 
@@ -76,6 +113,14 @@ Your axis choices, transforms, dot size and other display options are remembered
 - **Export well table (CSV)…** – one row per sorted event in sort order: well, row, column, SPR
   position, FCS event, SEQUENCE and every raw parameter value.
 - **Save plot as PNG…** – the current plot at 2× resolution.
+
+## What's new in 0.4.0
+
+- **Same-tube check**: an SPR from another tube can no longer be applied to a parent file (see above).
+  Opening a parent now picks the right tube's SPR automatically when its sort FCS is nearby.
+- **Gated populations** as background, from FlowJo directly or from an exported FCS, with the gate's
+  axes as default. Sorted cells outside the gate are drawn as open circles or hidden.
+- Window shows whether the tube was verified.
 
 ## What's new in 0.3.0 (compared with 0.2)
 
@@ -101,8 +146,8 @@ Needs a JDK 9 or newer (output is Java 8 bytecode, which FlowJo v10 accepts).
 
 ```sh
 ./build.sh          # -> dist/AuroraIndexSortViewer.jar
-./test.sh           # build + 37 headless tests on synthetic Aurora-like data
-xvfb-run ./test.sh gui   # also drive the real window with java.awt.Robot (13 checks, writes docs/*.png)
+./test.sh           # build + 52 headless tests on synthetic Aurora-like data
+xvfb-run ./test.sh gui   # also drive the real window with java.awt.Robot (18 checks, writes docs/*.png)
 ```
 
 `build.sh` compiles against small **compile-only stubs** of the FlowJo plugin API in `stubs/`
@@ -141,12 +186,14 @@ FLOWJO_JAR=/path/to/FlowJo/plugin-library.jar ./build.sh
 
 ## Testing status
 
-- Automated: 37 headless tests (FCS/SPR parsing, SPR search incl. sibling, remembered, renamed and
-  ambiguous cases, exports byte-for-byte, transforms, 1M-event performance) and a regression check
-  that 0.3 gives the identical event → position mapping and values as the 0.2 JAR. 13 GUI checks
-  drive the real window under Xvfb (hover, plate click, arrow keys, scroll/box zoom, pan, locate
-  dialog, remembered folder, grey events, PNG).
-- All tests use synthetic files that mimic the real Plate_001 / Elute 2 layout; the real Aurora files
-  were not available while building 0.3.
-- **Not tested inside FlowJo.** The FlowJo-facing class implements the same interface with the same
-  method signatures as 0.2, which was reported working in FlowJo.
+- Automated: 52 headless tests (FCS/SPR parsing, SPR search incl. sibling, remembered, renamed and
+  ambiguous cases, same-tube check on two synthetic tubes, gated populations, FlowJo query parsing,
+  exports byte-for-byte, transforms, 1M-event performance) and a regression check that the current
+  version gives the identical event → position mapping and values as the 0.2 JAR. 18 GUI checks drive
+  the real window under Xvfb (hover, plate click, arrow keys, zoom, pan, locate dialog, remembered
+  folder, gated population with gate axes, wrong-tube refusal, PNG).
+- All tests use synthetic files that mimic the real layout; real Aurora files were not available.
+  The same-tube check assumes the index-sort FCS events have the same scatter values as the same
+  `SEQUENCE` events in the parent file (they are the same acquisition).
+- 0.3 was confirmed working in FlowJo by the user. 0.4's whole-sample route is unchanged; the
+  gated-population-from-FlowJo route is **not tested inside FlowJo**.

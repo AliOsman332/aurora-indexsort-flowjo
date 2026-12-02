@@ -57,6 +57,39 @@ final class TestData {
             v[i][3] = 10000 + rnd.nextInt(40000);
             for (int j = 4; j < p; j++) v[i][j] = (float) (Math.exp(rnd.nextGaussian() * 2 + 6) * (rnd.nextInt(5) == 0 ? -0.2 : 1));
         }
+        writeRows(f, v, delim, little);
+        return seq;
+    }
+
+    /** A whole acquisition ("parent" file): SEQUENCE 1..n consecutive, random measurements. */
+    static float[][] tube(int n, long seed) {
+        Random rnd = new Random(seed);
+        int p = NAMES.length;
+        float[][] v = new float[n][p];
+        for (int i = 0; i < n; i++) {
+            v[i][0] = i * 0.37f;
+            v[i][1] = i + 1;
+            v[i][2] = 40000 + rnd.nextInt(60000);
+            v[i][3] = 10000 + rnd.nextInt(40000);
+            for (int j = 4; j < p; j++) v[i][j] = (float) (Math.exp(rnd.nextGaussian() * 2 + 6) * (rnd.nextInt(5) == 0 ? -0.2 : 1));
+        }
+        return v;
+    }
+
+    static float[][] rows(float[][] all, int[] which) {
+        float[][] out = new float[which.length][];
+        for (int i = 0; i < which.length; i++) out[i] = all[which[i]];
+        return out;
+    }
+
+    static long[] seqs(float[][] rows) {
+        long[] s = new long[rows.length];
+        for (int i = 0; i < s.length; i++) s[i] = (long) rows[i][1];
+        return s;
+    }
+
+    static void writeRows(File f, float[][] v, char delim, boolean little) throws IOException {
+        int n = v.length, p = NAMES.length;
         Map<String, String> k2 = new LinkedHashMap<String, String>();
         k2.put("$BEGINANALYSIS", "0");
         k2.put("$ENDANALYSIS", "0");
@@ -98,7 +131,6 @@ final class TestData {
             out.write(b.array());
             out.write("00000000".getBytes(StandardCharsets.US_ASCII));
         }
-        return seq;
     }
 
     static void writeSpr(File f, String fcsWindowsPath, long[] seq, int[] positions) throws IOException {
